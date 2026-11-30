@@ -11,3 +11,4 @@ Vue « ville » du [Carnet d'entraînement](https://cedr-cmyk.github.io/carnet-e
 - Toucher le nom d'un club (ou son terrain) zoome sur son quartier.
 - Règles : maisons toutes identiques, ordre alphabétique, aucun classement, aucune statistique de présence.
 - Même compte que le carnet (même adresse `cedr-cmyk.github.io`, donc la connexion est partagée). Aucun script Supabase nécessaire.
+- **Vue archer** : dans la maison d'un archer, « 👁 Voir la ville comme… » montre la ville telle qu'il la verrait : sa maison (ses chiffres, son carnet, ses demandes), les séances de son club, ses concours et résultats, le matériel qu'on lui prête, les documents partagés avec lui. Les autres maisons sont fermées et sans nom. « Quitter » ramène à la vue entraîneur.

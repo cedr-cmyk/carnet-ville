@@ -1,11 +1,11 @@
-// La ville du carnet — V.0.7
+// La ville du carnet — V.0.8
 // Vue « ville » du carnet d'entraînement, en LECTURE SEULE : un quartier par club, des bâtiments qui s'allument
 // quand il y a quelque chose à faire. Un clic montre les données du carnet ici même (fiches, séances, concours, matériel).
 // Règles : aucun classement entre archers (ordre alphabétique, toutes les maisons ont la même taille),
 // aucune statistique de présence, rien n'est écrit dans la base.
 (() => {
   "use strict";
-  const VERSION = "0.7";
+  const VERSION = "0.8";
   const CARNET_URL = "../carnet-entraineur/";
   const CFG = window.CARNET_CONFIG || {};
   const $ = (s) => document.querySelector(s);
@@ -156,10 +156,14 @@
 
   // Une seule ville à l'écran : la capitale OU un club. La gare permet d'aller de l'une à l'autre.
   let SCENE = ls.get("scene", "capitale");
+  // Vue archer : l'entraîneur voit la ville comme la verrait un archer (seulement ce qui le concerne)
+  let VA = null; // { aid, retour }
+  const vaArcher = () => (VA && MODELE ? MODELE.archersTous.find((a) => a.id === VA.aid) : null);
   const sceneClub = (m) => (SCENE !== "capitale" ? m.clubs.find((x) => x.c.id === SCENE) : null);
   function plan(m) {
     const items = []; ETIQ = [];
     let fond = "", textes = "";
+    if (VA) { const a = vaArcher(); if (!a) VA = null; else if (!(a.clubIds || []).includes(SCENE)) SCENE = (a.clubIds || []).find((c) => m.clubs.some((x) => x.c.id === c)) || SCENE; }
     const q = sceneClub(m); if (!q) SCENE = "capitale";
     const P = q ? profClub(q) : BLOC, L = BLOC + 4.2; // largeur avec la voie ferrée
     fond += sol(-RUE, -RUE, L + RUE * 2, P + RUE * 2, "#161f3d"); // les rues
@@ -186,11 +190,38 @@
     return { fond, items };
   }
   // le train, garé à quai ; il s'anime au départ et à l'arrivée
+  // le train : une automotrice régionale (cabine avant, voitures avec fenêtres, bogies, pantographe)
+  function voiture(i, j, w, d, h, { tete = false, queue = false } = {}) {
+    const C = (t, hh) => iso(i + w, j + d * t, hh), E = (u, hh) => iso(i + w * u, j + d, hh), T = (u, t) => iso(i + w * u, j + d * t, h);
+    const caisse = "#eef2f7", bande = "#1d4ed8", bas = "#334155";
+    let s = "";
+    // bogies et roues (sous la caisse)
+    [0.16, 0.84].forEach((t) => { s += `<polygon points="${pts([C(t - 0.1, 0), C(t + 0.1, 0), C(t + 0.1, 3), C(t - 0.1, 3)])}" fill="#111827"/>`; [t - 0.06, t + 0.06].forEach((u) => { const [x, y] = C(u, 1.6); s += `<circle cx="${x}" cy="${y}" r="2.1" fill="#0b0f19" stroke="#6b7280" stroke-width=".8"/>`; }); });
+    // flanc (côté long, visible)
+    s += `<polygon points="${pts([C(0, 2.5), C(1, 2.5), C(1, h), C(0, h)])}" fill="${shade(caisse, .78)}"/>`;
+    s += `<polygon points="${pts([C(0, 2.5), C(1, 2.5), C(1, h * 0.3), C(0, h * 0.3)])}" fill="${bas}"/>`; // jupe
+    s += `<polygon points="${pts([C(0, h * 0.3), C(1, h * 0.3), C(1, h * 0.38), C(0, h * 0.38)])}" fill="${bande}"/>`; // bande de couleur
+    // fenêtres éclairées
+    const n = Math.max(3, Math.round(d * 3.2)), t0 = tete ? 0.08 : 0.08, t1 = tete ? 0.72 : 0.92;
+    for (let k = 0; k < n; k++) { const a = t0 + (t1 - t0) * (k + 0.15) / n, b = t0 + (t1 - t0) * (k + 0.85) / n; s += `<polygon points="${pts([C(a, h * 0.5), C(b, h * 0.5), C(b, h * 0.82), C(a, h * 0.82)])}" fill="#fde68a" opacity=".9"/>`; }
+    // portes
+    [tete ? 0.78 : 0.5].forEach((t) => (s += `<polygon points="${pts([C(t - 0.03, 2.8), C(t + 0.03, 2.8), C(t + 0.03, h * 0.85), C(t - 0.03, h * 0.85)])}" fill="${shade(caisse, .6)}" stroke="#94a3b8" stroke-width=".5"/>`));
+    // bout de la voiture (face avant)
+    s += `<polygon points="${pts([E(0, 2.5), E(1, 2.5), E(1, h), E(0, h)])}" fill="${tete ? "#dc2626" : shade(caisse, .9)}"/>`;
+    if (tete) { // cabine : pare-brise, phares, nez
+      s += `<polygon points="${pts([E(0.1, h * 0.55), E(0.9, h * 0.55), E(0.9, h * 0.9), E(0.1, h * 0.9)])}" fill="#0f172a"/>`;
+      [0.2, 0.8].forEach((u) => { const [x, y] = E(u, h * 0.28); s += `<circle cx="${x}" cy="${y}" r="1.6" fill="#fffbe6"/><circle cx="${x}" cy="${y}" r="5" fill="#fde68a" opacity=".35"/>`; });
+      const [fx, fy] = E(0.5, 0); s += `<ellipse class="halo" cx="${fx - 24}" cy="${fy + 12}" rx="26" ry="10" fill="#fde68a" opacity=".25"/>`;
+    }
+    // toit arrondi
+    s += `<polygon points="${pts([T(0, 0), T(1, 0), T(1, 1), T(0, 1)])}" fill="#cbd5e1"/><polygon points="${pts([T(0.3, 0), T(0.7, 0), T(0.7, 1), T(0.3, 1)])}" fill="#e2e8f0"/>`;
+    if (tete) { const [x1, y1] = T(0.5, 0.35), [x2, y2] = T(0.5, 0.6); s += `<polyline points="${x1},${y1} ${(x1 + x2) / 2},${y1 - 9} ${x2},${y2}" fill="none" stroke="#475569" stroke-width="1.4"/>`; } // pantographe
+    return s;
+  }
   function train() {
-    const v = VOIE(), q = MODELE && sceneClub(MODELE), P = q ? profClub(q) : BLOC, j0 = P / 2 + 2.4; // garé juste après la gare, pour laisser voir son nom
+    const v = VOIE(), q = MODELE && sceneClub(MODELE), P = q ? profClub(q) : BLOC, j0 = P / 2 + 2.3; // garé juste après la gare, pour laisser voir son nom
     let s = `<g id="train">`;
-    [2, 1, 0].forEach((k) => { const j = j0 + k * 1.35; s += boite(v - 0.4, j, 0.8, 1.2, 11, k === 0 ? "#dc2626" : "#e5e7eb", { allume: "amber", fen: 1 }); });
-    const [x, y] = iso(v, j0, 11); s += `<circle cx="${x}" cy="${y + 2}" r="2.5" fill="#FDE68A"/>`;
+    [0, 1, 2].forEach((k) => { s += voiture(v - 0.38, j0 + k * 1.62, 0.76, 1.55, 15, { tete: k === 2 }); }); // la tête est devant (sens de la marche)
     return s + "</g>";
   }
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -212,17 +243,19 @@
     enRoute = false;
     if ($("#scene").getBoundingClientRect().width > 900) ouvrirTableau();
   }
-  const ouvrirTableau = () => ouvrir(SCENE === "capitale" ? "capitale" : "club:" + SCENE);
+  const ouvrirTableau = () => ouvrir(VA ? "archer:" + SCENE + ":" + VA.aid : SCENE === "capitale" ? "capitale" : "club:" + SCENE);
   function majTitre() {
     const q = MODELE && sceneClub(MODELE), e = $("#lieu"); if (e) e.textContent = q ? q.c.nom || "Club sans nom" : "Capitale";
     const sel = $("#destination"); if (!sel || !MODELE) return;
     const nb = (x) => Object.values(x.alerte).filter((y) => y && y.niv !== "cyan").reduce((t, y) => t + y.n, 0);
+    if (VA) { const a = vaArcher(); sel.innerHTML = MODELE.clubs.filter((x) => (a?.clubIds || []).includes(x.c.id)).map((x) => `<option value="${esc(x.c.id)}">🚆 ${esc(x.c.nom || "Club")}</option>`).join(""); sel.value = SCENE; return; }
     sel.innerHTML = `<option value="capitale">🏛️ Capitale${MODELE.rgpd.length ? " (" + MODELE.rgpd.length + ")" : ""}</option>` + MODELE.clubs.map((x) => `<option value="${esc(x.c.id)}">🚆 ${esc(x.c.nom || "Club sans nom")}${nb(x) ? " (" + nb(x) + ")" : ""}</option>`).join("");
     sel.value = SCENE;
   }
   function departs(m) {
     const nb = (q) => Object.values(q.alerte).filter((x) => x && x.niv !== "cyan").reduce((t, x) => t + x.n, 0);
     const ligne = (dest, pt, nom, n, rouge) => `<li><button class="ligne" data-part="${esc(dest)}"><span>${pt}<b>${nom}</b>${dest === SCENE ? `<small>tu es ici</small>` : ""}</span>${n ? `<i class="cpt ${rouge ? "niv-red" : ""}">${n}</i>` : ""}<b aria-hidden="true">${dest === SCENE ? "" : "🚆"}</b></button></li>`;
+    if (VA) { const a = vaArcher(); return `<ul>${m.clubs.filter((q) => (a?.clubIds || []).includes(q.c.id)).map((q) => ligne(q.c.id, `<span class="pt" style="background:${esc(hexOk(q.c.couleur) || "#3b82f6")}"></span>`, esc(q.c.nom || "Club"), 0)).join("")}</ul>`; }
     return `<ul>${ligne("capitale", "🏛️ ", "Capitale", m.rgpd.length, true)}${m.clubs.map((q) => ligne(q.c.id, `<span class="pt" style="background:${esc(hexOk(q.c.couleur) || "#3b82f6")}"></span>`, esc(q.c.nom || "Club sans nom"), nb(q))).join("")}</ul>`;
   }
   const prof = (i, j, w, d) => i + w + j + d;
@@ -250,14 +283,18 @@
     let fond = `<g data-bat="quartier:${esc(q.c.id)}" data-quartier="${esc(q.c.id)}">${sol(bi, bj, BLOC, P, shade(col, .28), col)}</g>`;
     fond += sol(bi + 0.3, bj + 6.4, BLOC - 0.6, 0.5, "#2a3560"); // petite rue intérieure
     const B = (o) => items.push([prof(o.i, o.j, o.w, o.d), batiment({ ...o, cle: o.cle + ":" + q.c.id })]);
-    const al = q.alerte;
-    B({ i: bi + 0.8, j: bj + 0.8, w: 2.8, d: 2.2, h: 40, col: "#64748b", al: al.inscriptions, label: "Accueil", cle: "inscriptions", toitH: 12, toitCol: shade(col, .9), aria: "Accueil du club : inscriptions à valider", deco: drapeau(bi + 2.2, bj + 1.9, 52, col) });
+    const al = VA ? alertesArcher(q) : q.alerte;
+    B({ i: bi + 0.8, j: bj + 0.8, w: 2.8, d: 2.2, h: 40, col: "#64748b", al: al.inscriptions, label: "Accueil", cle: "inscriptions", toitH: 12, toitCol: shade(col, .9), aria: VA ? "Accueil du club : documents partagés" : "Accueil du club : inscriptions à valider", deco: drapeau(bi + 2.2, bj + 1.9, 52, col) });
     B({ i: bi + 4.6, j: bj + 0.8, w: 4.2, d: 2.6, h: 14, col: "#14532d", al: al.seances, label: "Pas de tir", cle: "seances", fen: 2, aria: "Pas de tir : séances", deco: cibles(bi + 4.6, bj + 0.8, 4.2, 2.6, 14) });
     B({ i: bi + 0.8, j: bj + 3.6, w: 3, d: 2.4, h: 22, col: "#7c2d12", al: al.concours, label: "Stade", cle: "concours", aria: "Stade : concours", deco: stade(bi + 0.8, bj + 3.6, 3, 2.4, 22) });
-    B({ i: bi + 5.4, j: bj + 3.8, w: 2.4, d: 2.0, h: 26, col: "#57534e", al: al.materiel, label: "Atelier", cle: "materiel", aria: "Atelier : matériel", deco: cheminee(bi + 7.1, bj + 4.2, 26, !!al.materiel) });
+    B({ i: bi + 5.4, j: bj + 3.8, w: 2.4, d: 2.0, h: 26, col: "#57534e", al: al.materiel, label: "Atelier", cle: "materiel", aria: "Atelier : matériel", deco: cheminee(bi + 7.1, bj + 4.2, 26, al.materiel?.niv === "red") });
     // quartier des archers : chaque archer a SA maison, toutes identiques, par ordre alphabétique
     q.archers.forEach((x, k) => {
       const i = bi + 0.7 + (k % PAR_RANG) * ECART_I, j = bj + 7.4 + Math.floor(k / PAR_RANG) * ECART_J;
+      if (VA && x.a.id !== VA.aid) { // les maisons des autres : visibles, mais fermées et sans nom
+        items.push([prof(i, j, 1, 1), `<g aria-hidden="true">${boite(i, j, 1, 1, 13, "#57534e", { fen: 1 })}${toit(i, j, 1, 1, 13, 9, shade(col, .5))}</g>`]); return; }
+      if (VA) { items.push([prof(i, j, 1, 1), batiment({ i, j, w: 1, d: 1, h: 13, col: "#fbbf24", al: null, label: "", cle: "archer:" + q.c.id + ":" + x.a.id, toitH: 9, toitCol: shade(col, 1.1), fen: 1, aria: "Ta maison" })]);
+        const [lx, ly] = iso(i + 1, j + 1); ETIQ.push(`<text class="lab" x="${lx}" y="${ly + 13}" text-anchor="middle">🏠 ${esc(x.a.prenom || fullName(x.a))}</text>`); return; }
       const alA = x.nouv + x.demandes.length ? { n: x.nouv + x.demandes.length, niv: "amber" } : null;
       items.push([prof(i, j, 1, 1), batiment({ i, j, w: 1, d: 1, h: 13, col: "#a8a29e", al: alA, label: "", cle: "archer:" + q.c.id + ":" + x.a.id, toitH: 9, toitCol: shade(col, .85), fen: 1, aria: "Maison de " + fullName(x.a) })]);
       const [lx, ly] = iso(i + 1, j + 1); ETIQ.push(`<text class="lab nom" x="${lx}" y="${ly + 11}" text-anchor="middle">${esc((x.a.prenom || fullName(x.a)).slice(0, 10))}</text>`);
@@ -265,10 +302,18 @@
     if (!q.archers.length) { const [x, y] = iso(bi + 5.5, bj + 8.3); fond += `<text class="lab" x="${x}" y="${y}" text-anchor="middle">Pas encore d'archer</text>`; }
     // panneau du quartier des archers
     const alQ = al.archers; const [px, py] = iso(bi + 0.2, bj + 7.0);
-    fond += `<g class="bat" tabindex="0" role="button" data-bat="archers:${esc(q.c.id)}" aria-label="Quartier des archers${alQ ? ` : ${alQ.n} à voir` : ""}"><rect x="${px - 2}" y="${py - 40}" width="4" height="40" fill="#94a3b8"/><rect class="top" x="${px - 75}" y="${py - 58}" width="80" height="22" rx="5" fill="${alQ ? NIV.amber : "#334155"}"/><text x="${px - 35}" y="${py - 43}" text-anchor="middle" style="font:700 11px system-ui;fill:${alQ ? "#111" : "#e2e8f0"}">${alQ ? alQ.n + " · " : ""}Archers ›</text></g>`;
+    if (!VA) fond += `<g class="bat" tabindex="0" role="button" data-bat="archers:${esc(q.c.id)}" aria-label="Quartier des archers${alQ ? ` : ${alQ.n} à voir` : ""}"><rect x="${px - 2}" y="${py - 40}" width="4" height="40" fill="#94a3b8"/><rect class="top" x="${px - 75}" y="${py - 58}" width="80" height="22" rx="5" fill="${alQ ? NIV.amber : "#334155"}"/><text x="${px - 35}" y="${py - 43}" text-anchor="middle" style="font:700 11px system-ui;fill:${alQ ? "#111" : "#e2e8f0"}">${alQ ? alQ.n + " · " : ""}Archers ›</text></g>`;
     const [tx, ty] = iso(bi, bj + P); const texte = `<g class="bat" tabindex="0" role="button" data-bat="quartier:${esc(q.c.id)}" aria-label="Zoomer sur ${esc(q.c.nom || "le club")}"><text class="quartier" x="${tx - 8}" y="${ty + 22}" text-anchor="end" style="fill:${shade(col, 1.6)};pointer-events:auto;cursor:pointer">${esc(q.c.nom || "Club")}</text></g>`;
     return { fond, items, texte };
   }
+  function alertesArcher(q) {
+    const a = vaArcher(), t = todayISO(), d7 = addDays(t, 7);
+    const s = q.seances.filter((x) => x.date <= d7).length, c = q.concours.filter((x) => x.resultats && x.resultats[a.id]).length, m = q.mat.filter((x) => x.archerId === a.id).length;
+    const docs = docsArcher(a).length;
+    return { seances: s ? { n: s, niv: "cyan" } : null, concours: c ? { n: c, niv: "cyan" } : null, materiel: m ? { n: m, niv: "cyan" } : null, inscriptions: docs ? { n: docs, niv: "cyan" } : null, archers: null };
+  }
+  // documents qu'un archer voit (même règle que son espace : partagé avec lui, ou avec son club à partir de la date choisie)
+  const docsArcher = (a) => (MODELE.d.documents || []).filter((x) => (x.partageArchers || []).includes(a.id) || ((x.clubsLe || "") <= todayISO() && (x.partageClubs || []).some((id) => id === "*" || (a.clubIds || []).includes(id)))).filter((x) => !(x.partageExclus || []).includes(a.id));
   function drapeau(i, j, h, col) { const [x, y] = iso(i, j, h); return `<line x1="${x}" y1="${y}" x2="${x}" y2="${y - 24}" stroke="#cbd5e1" stroke-width="1.6"/><polygon points="${x},${y - 24} ${x + 16},${y - 19} ${x},${y - 14}" fill="${col}"/>`; }
   function cibles(i, j, w, d, h) { let s = ""; for (let k = 0; k < 3; k++) { const [x, y] = iso(i + w * (k + .5) / 3, j + d * .5, h); s += `<ellipse cx="${x}" cy="${y}" rx="9" ry="4.5" fill="#fde047"/><ellipse cx="${x}" cy="${y}" rx="6" ry="3" fill="#ef4444"/><ellipse cx="${x}" cy="${y}" rx="3" ry="1.5" fill="#38bdf8"/>`; } return s; }
   function stade(i, j, w, d, h) { const [x, y] = iso(i + w / 2, j + d / 2, h); return `<ellipse cx="${x}" cy="${y}" rx="${w * TW / 3}" ry="${w * TH / 3.2}" fill="#166534" stroke="#fef3c7" stroke-width="1.5"/>`; }
@@ -340,6 +385,43 @@
   const ligneCarnet = (e) => [e.vol ? pluriel(e.vol, "flèche") : "", e.note != null && e.note !== "" ? `ressenti ${e.note}/10` : "", e.parArcher ? "noté par l'archer" : "noté par toi"].filter(Boolean).join(" · ") + (e.com ? ` — « ${String(e.com).slice(0, 140)} »` : "");
   const matNom = (x) => [x.nom || x.type || "Matériel", x.numero ? "n°" + x.numero : ""].filter(Boolean).join(" ");
 
+  // ---- ce que voit l'archer (vue archer) : seulement ce qui le concerne
+  function ouvrirArcher(type, cid, id, q, nom) {
+    const m = MODELE, a = vaArcher(); if (!a || !q) return;
+    const moi = q.archers.find((y) => y.a.id === a.id) || { a, nouv: 0, nouvL: [], demandes: [] };
+    if (type === "inscriptions") { const l = docsArcher(a).sort((u, v) => (u.titre || "").localeCompare(v.titre || "", "fr"));
+      return panneau("🏛️ Accueil · " + nom, "Les documents que ton entraîneur partage avec toi", liste(l.map((x) => li(esc(x.titre || x.nom || "Document"), "")), "Aucun document partagé pour l'instant.")); }
+    if (type === "seances" || type === "club" || type === "quartier") return panneau("🎯 Pas de tir · " + nom, "Les prochaines séances de ton club", liste(q.seances.slice(0, 10).map((x) => li(esc(fmtDate(x.date)) + (x.heure ? " · " + esc(x.heure) : ""), esc(x.theme || x.titre || x.lieu || ""), "seance:" + cid + ":" + x.id)), "Aucune séance prévue."));
+    if (type === "seance") { const x = m.d.seances.find((y) => y.id === id); if (!x) return; return panneau("🎯 " + esc(x.theme || x.titre || "Séance"), esc(dLong(x.date)) + " · " + nom, fiche([["Heure", [x.heure, x.fin].filter(Boolean).join(" – ")], ["Lieu", x.lieu], ["Thème", x.theme]])); }
+    if (type === "concours") { const l = m.d.concours.filter((c) => c.resultats && c.resultats[a.id] && typeof c.resultats[a.id] === "object").sort((u, v) => (v.date || "").localeCompare(u.date || ""));
+      return panneau("🏟️ Stade · " + nom, "Tes concours", liste(l.map((c) => li(esc(c.nom || c.lieu || "Concours"), esc(fmtDate(c.date) + " · " + resTexte(c.resultats[a.id], (c.dateFin || c.date || "") >= todayISO())))), "Tu n'es inscrit à aucun concours.")); }
+    if (type === "co") return ouvrirArcher("concours", cid, id, q, nom);
+    if (type === "materiel" || type === "mat") { const l = m.d.materiel.filter((x) => x.archerId === a.id);
+      return panneau("🔧 Atelier · " + nom, "Le matériel du club qu'on te prête", liste(l.map((x) => li(esc(matNom(x)), esc([x.puissance ? x.puissance + " lbs" : "", x.taille].filter(Boolean).join(" · ")))), "On ne te prête pas de matériel en ce moment.")); }
+    if (type === "archer") { // sa maison : ses chiffres, son carnet, ses concours (jamais « vu par l'entraîneur »)
+      const ent = m.d.entrees.filter((e) => e.archerId === a.id).sort((u, v) => (v.date || "").localeCompare(u.date || "") || v.t - u.t);
+      const cos = m.d.concours.filter((c) => c.resultats && c.resultats[a.id] && typeof c.resultats[a.id] === "object");
+      let h = titre2("📊 Ta saison en chiffres") + statsSaison(ent, cos, a.id);
+      h += titre2("Ton carnet") + liste(ent.slice(0, 10).map((e) => li(esc(fmtDate(e.date)), esc(ligneCarnet(e).replace(" · noté par l'archer", "").replace(" · noté par toi", " · noté par ton entraîneur")))), "Rien de noté ces derniers mois.");
+      if (moi.demandes.length) h += titre2("Tes demandes") + liste(moi.demandes.map((k) => li("Accès à " + esc(DISC[k] || k), "en attente")), "");
+      return panneau("🏠 Ta maison", esc(fullName(a)) + " · " + nom, h);
+    }
+  }
+  function entrerVueArcher(aid) {
+    VA = { aid, retour: SCENE }; fermer();
+    const a = vaArcher(); if (!a) { VA = null; return; }
+    SCENE = (a.clubIds || []).find((c) => MODELE.clubs.some((x) => x.c.id === c)) || SCENE; VUE = null; dessiner(); majTitre(); bandeauVA();
+  }
+  function quitterVueArcher() { if (!VA) return; SCENE = VA.retour; VA = null; fermer(); VUE = null; dessiner(); majTitre(); bandeauVA(); }
+  function bandeauVA() {
+    let b = $("#bandeau-va"); const a = vaArcher();
+    if (!a) { b?.remove(); document.body.classList.remove("va"); return; }
+    if (!b) { b = document.createElement("div"); b.id = "bandeau-va"; $("#scene").append(b); }
+    document.body.classList.add("va");
+    b.innerHTML = `<span>👁 Tu vois la ville comme <b>${esc(fullName(a))}</b> : seulement ce qui ${a.sexe === "F" ? "la" : "le"} concerne.</span><button class="btn">Quitter</button>`;
+    b.querySelector("button").onclick = quitterVueArcher;
+  }
+
   // ---- résultats de concours (comme dans le carnet : une ou plusieurs distances, total, place)
   const nbr = (v) => (v === "" || v == null || isNaN(Number(v)) ? null : Number(v));
   const series = (r) => (Array.isArray(r.series) && r.series.length ? r.series : [{ distance: r.distance ?? "", blason: r.blason ?? "", nbFleches: r.nbFleches ?? "", score: r.score ?? "" }]);
@@ -406,6 +488,7 @@
     if (type === "gare") { PILE = [cle]; panneau("🚉 Gare", "Départs : choisis où aller", departs(m)); $("#panneau").querySelectorAll("[data-part]").forEach((b) => (b.onclick = () => voyager(b.dataset.part))); return; }
     PILE = empiler ? [...PILE, cle] : [cle];
     const archerDe = (aid) => m.archersTous.find((a) => a.id === aid);
+    if (VA) return ouvrirArcher(type, cid, id, q, nom);
     if (type === "qg" || type === "capitale") return panneau("🏛️ Ta capitale", "Tout ton carnet en un coup d'œil", capitale(m));
     if (type === "docs") { const docs = (m.d.documents || []).slice().sort((u, v) => (u.titre || "").localeCompare(v.titre || "", "fr")), dos = m.d.dossiers || [];
       const parDos = {}; docs.forEach((x) => (parDos[x.dossierId || ""] ||= []).push(x));
@@ -461,7 +544,10 @@
       h += titre2("Son carnet") + liste(anciennes.map((e) => li(esc(fmtDate(e.date)), esc(ligneCarnet(e)))), "Rien de noté ces derniers mois.");
       if (cos.length) h += titre2("Ses concours et résultats") + liste(cos.map((c) => li(esc(c.nom || c.lieu || "Concours"), esc(fmtDate(c.date) + " · " + resTexte(c.resultats[a.id], (c.dateFin || c.date) >= todayISO())), "co:" + cid + ":" + c.id)), "");
       if (mat.length) h += titre2("Matériel prêté") + liste(mat.map((y) => li(esc(matNom(y)), esc([y.puissance ? y.puissance + " lbs" : "", ETAT[y.etat] && y.etat !== "ok" ? ETAT[y.etat] : ""].filter(Boolean).join(" · ")))), "");
-      return panneau("🏠 " + esc(fullName(a)), "La maison de " + esc(a.prenom || fullName(a)), h);
+      h = `<button class="btn primary va-btn" data-va="${esc(a.id)}">👁 Voir la ville comme ${esc(a.prenom || fullName(a))}</button>` + h;
+      panneau("🏠 " + esc(fullName(a)), "La maison de " + esc(a.prenom || fullName(a)), h);
+      $("#panneau [data-va]")?.addEventListener("click", (e) => entrerVueArcher(e.currentTarget.dataset.va));
+      return;
     }
   }
   const partage = (x, m) => { const c = x.partageClubs || []; if (c.includes("*")) return "partagé avec tous les clubs"; const n = c.map((id) => m.d.clubs.find((y) => y.id === id)?.nom).filter(Boolean); return n.length ? "partagé avec " + n.join(", ") : (x.partageArchers || []).length ? `partagé avec ${pluriel(x.partageArchers.length, "archer")}` : "non partagé"; };

@@ -108,6 +108,11 @@ header .grow { flex: 1; }
 #panneau details.sec > summary .nb { font-size: .75rem; color: var(--muted); }
 #panneau details.sec > summary::after { content: "▾"; color: var(--muted); transition: transform .2s; }
 #panneau details.sec:not([open]) > summary::after { transform: rotate(-90deg); }
+/* vue archer */
+#bandeau-va { position: absolute; z-index: 5; left: 50%; top: 12px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; background: #78350f; color: #fff; border: 1px solid #f59e0b; border-radius: 999px; padding: 6px 8px 6px 16px; font-size: .9rem; box-shadow: 0 10px 30px #0008; max-width: calc(100% - 24px); }
+#bandeau-va .btn { background: #fff; color: #111; border: 0; font-weight: 700; }
+.va-btn { width: 100%; margin: 4px 0 8px; }
+@media (max-width: 640px) { #bandeau-va { top: 8px; font-size: .78rem; width: calc(100% - 16px); border-radius: 14px; } }
 /* gare */
 .btn.lieu b { font-weight: 700; } .btn.lieu { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cpt { font-style: normal; font-weight: 800; font-size: .8rem; background: var(--amber); color: #111; border-radius: 999px; padding: 1px 8px; }
@@ -158,6 +163,6 @@ header .grow { flex: 1; }
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
-<script src="ville.js?v=0.7"></script>
+<script src="ville.js?v=0.8"></script>
 </body>
 </html>
