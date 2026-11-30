@@ -1,11 +1,11 @@
-// La ville du carnet — V.0.3
+// La ville du carnet — V.0.4
 // Vue « ville » du carnet d'entraînement, en LECTURE SEULE : un quartier par club, des bâtiments qui s'allument
 // quand il y a quelque chose à faire. Un clic montre les données du carnet ici même (fiches, séances, concours, matériel).
 // Règles : aucun classement entre archers (ordre alphabétique, toutes les maisons ont la même taille),
 // aucune statistique de présence, rien n'est écrit dans la base.
 (() => {
   "use strict";
-  const VERSION = "0.3";
+  const VERSION = "0.4";
   const CARNET_URL = "../carnet-entraineur/";
   const CFG = window.CARNET_CONFIG || {};
   const $ = (s) => document.querySelector(s);
@@ -34,15 +34,17 @@
     // lignes de carnet des 12 derniers mois (seulement les champs utiles à la ville)
     const ent = [], depuis = addDays(todayISO(), -365);
     for (let from = 0; ; from += 1000) {
-      const r = await sb.from("docs").select("id,data->archerId,data->date,data->note,data->commentaire,data->saisiParArcher,data->createdAt,data->majArcher,data->paille,data->visuel,data->blason,data->compte,data->compet,data->autre,data->auto").eq("owner", owner).eq("col", "carnetEntrees").gte("data->>date", depuis).range(from, from + 999);
+      const r = await sb.from("docs").select("id,data->archerId,data->date,data->note,data->commentaire,data->saisiParArcher,data->createdAt,data->majArcher,data->paille,data->visuel,data->blason,data->compte,data->compet,data->autre,data->auto,data->scoreCompte,data->scoreCompet").eq("owner", owner).eq("col", "carnetEntrees").gte("data->>date", depuis).range(from, from + 999);
       if (r.error) { console.warn(r.error); break; } ent.push(...r.data); if (r.data.length < 1000) break;
     }
     const d = { enc: !!enc };
     COLS.forEach((c) => (d[c] = []));
     docs.forEach((x) => d[x.col].push({ id: x.id, ...x.data }));
     const VOLK = ["paille", "visuel", "blason", "compte", "compet", "autre"];
-    d.entrees = ent.map((e) => ({ archerId: e.archerId, date: e.date || "", note: e.note ?? null, com: e.commentaire || "", parArcher: e.saisiParArcher === true, t: Number(e.majArcher || e.createdAt || 0),
-      vol: VOLK.reduce((t, k) => t + (Number(e[k]) || 0) + (Number(e.auto?.[k]) || 0), 0) }));
+    const nb = (v) => (v === "" || v == null || isNaN(Number(v)) ? null : Number(v));
+    d.entrees = ent.map((e) => { const v = {}; VOLK.forEach((k) => (v[k] = (Number(e[k]) || 0) + (Number(e.auto?.[k]) || 0)));
+      return { archerId: e.archerId, date: e.date || "", note: nb(e.note), com: e.commentaire || "", parArcher: e.saisiParArcher === true, t: Number(e.majArcher || e.createdAt || 0),
+        v, vol: VOLK.reduce((t, k) => t + v[k], 0), sCompte: nb(e.scoreCompte) ?? nb(e.auto?.scoreCompte), sCompet: nb(e.scoreCompet) ?? nb(e.auto?.scoreCompet) }; });
     d.charge = Date.now();
     ls.set("cache", d);
     return d;
@@ -288,6 +290,42 @@
   const ligneCarnet = (e) => [e.vol ? pluriel(e.vol, "flèche") : "", e.note != null && e.note !== "" ? `ressenti ${e.note}/10` : "", e.parArcher ? "noté par l'archer" : "noté par toi"].filter(Boolean).join(" · ") + (e.com ? ` — « ${String(e.com).slice(0, 140)} »` : "");
   const matNom = (x) => [x.nom || x.type || "Matériel", x.numero ? "n°" + x.numero : ""].filter(Boolean).join(" ");
 
+  // ---- résultats de concours (comme dans le carnet : une ou plusieurs distances, total, place)
+  const nbr = (v) => (v === "" || v == null || isNaN(Number(v)) ? null : Number(v));
+  const series = (r) => (Array.isArray(r.series) && r.series.length ? r.series : [{ distance: r.distance ?? "", blason: r.blason ?? "", nbFleches: r.nbFleches ?? "", score: r.score ?? "" }]);
+  const resultat = (r) => { r = r || {}; const se = series(r), sc = se.map((x) => nbr(x.score)); return { total: sc.some((v) => v != null) ? sc.reduce((t, v) => t + (v || 0), 0) : null, se, place: r.place, cat: r.categorie || r.cat, arc: r.arc }; };
+  const resTexte = (r, futur) => { const x = resultat(r);
+    if (x.total == null) return futur ? "inscrit" : "pas de score saisi";
+    const det = x.se.length > 1 ? " (" + x.se.map((y) => [y.distance ? y.distance + (/m$/.test(String(y.distance)) ? "" : " m") : "", nbr(y.score) != null ? y.score : "—"].filter(Boolean).join(" : ")).join(" + ") + ")" : x.se[0].distance ? ` à ${x.se[0].distance}${/m$/.test(String(x.se[0].distance)) ? "" : " m"}` : "";
+    return `${x.total} pts${det}${x.place ? ` · ${x.place}${/^\d+$/.test(String(x.place)) ? (String(x.place) === "1" ? "er" : "e") : ""} place` : ""}${x.cat ? " · " + x.cat : ""}${x.arc ? " · " + x.arc : ""}`; };
+  // ---- chiffres de la saison d'un archer (comme l'onglet Récap du carnet ; jamais comparé aux autres)
+  const VOLL = [["paille", "Paille"], ["visuel", "Visuel"], ["blason", "Blason"], ["compte", "Tir compté"], ["compet", "Compét."], ["autre", "Autre"]];
+  const MOIS = [9, 10, 11, 12, 1, 2, 3, 4, 5, 6, 7, 8], MOIS_C = ["", "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+  const debutSaison = () => { const t = new Date(); const y = t.getMonth() + 1 >= 9 ? t.getFullYear() : t.getFullYear() - 1; return `${y}-09-01`; };
+  function statsSaison(ent, cos, aid) {
+    const l = ent.filter((e) => e.date >= debutSaison()), st = { n: l.length, total: 0, notes: [], bestCompte: null, bestCompet: null };
+    VOLL.forEach(([k]) => (st[k] = 0));
+    l.forEach((e) => { VOLL.forEach(([k]) => (st[k] += e.v?.[k] || 0)); st.total += e.vol; if (e.note != null) st.notes.push(e.note);
+      if (e.sCompte != null && (st.bestCompte == null || e.sCompte > st.bestCompte)) st.bestCompte = e.sCompte;
+      if (e.sCompet != null && (st.bestCompet == null || e.sCompet > st.bestCompet)) st.bestCompet = e.sCompet; });
+    const moy = st.notes.length ? Math.round(st.notes.reduce((t, v) => t + v, 0) / st.notes.length * 10) / 10 : null;
+    const f = (v) => (v == null ? "—" : String(v).replace(".", ","));
+    let h = `<div class="chiffres"><div><b>${st.total}</b><span>flèches</span></div><div><b>${st.n}</b><span>séances notées</span></div><div><b>${f(moy)}</b><span>ressenti moyen /10</span></div><div><b>${f(st.bestCompte)}</b><span>meilleur tir compté</span></div><div><b>${f(st.bestCompet)}</b><span>meilleur score compét.</span></div></div>`;
+    // flèches par mois (barres)
+    const parMois = MOIS.map((m) => l.filter((e) => Number(e.date.slice(5, 7)) === m).reduce((t, e) => t + e.vol, 0)), mx = Math.max(1, ...parMois);
+    if (st.total) {
+      h += `<p class="legende-c">Flèches par mois</p><div class="mois" role="img" aria-label="Flèches par mois">${MOIS.map((m, k) => `<div title="${MOIS_C[m]} : ${parMois[k]} flèches"><span style="height:${Math.round(parMois[k] / mx * 100)}%"></span><small>${MOIS_C[m].slice(0, 3)}</small></div>`).join("")}</div>`;
+      h += `<div class="hbars">${VOLL.filter(([k]) => st[k]).map(([k, lib]) => `<div><span>${lib}</span><i><b style="width:${Math.round(st[k] / Math.max(...VOLL.map(([x]) => st[x])) * 100)}%"></b></i><em>${st[k]}</em></div>`).join("")}</div>`;
+    }
+    // ses scores en concours au fil du temps (sa propre courbe)
+    const pts = cos.slice().sort((u, v) => u.date.localeCompare(v.date)).map((c) => ({ c, t: resultat(c.resultats[aid]).total })).filter((x) => x.t != null);
+    if (pts.length >= 2) {
+      const W = 300, H = 90, mn = Math.min(...pts.map((x) => x.t)), mxs = Math.max(...pts.map((x) => x.t)), sx = (k) => 12 + k * (W - 24) / (pts.length - 1), sy = (v) => H - 14 - (mxs === mn ? .5 : (v - mn) / (mxs - mn)) * (H - 30);
+      h += `<p class="legende-c">Ses scores en concours, du plus ancien au plus récent</p><svg class="courbe" viewBox="0 0 ${W} ${H}" role="img" aria-label="Ses scores en concours"><polyline points="${pts.map((x, k) => sx(k) + "," + sy(x.t)).join(" ")}" fill="none" stroke="#F59E0B" stroke-width="2"/>${pts.map((x, k) => `<circle cx="${sx(k)}" cy="${sy(x.t)}" r="3.5" fill="#F59E0B"><title>${esc((x.c.nom || "Concours") + " · " + x.t + " pts")}</title></circle><text x="${sx(k)}" y="${sy(x.t) - 7}" text-anchor="middle">${x.t}</text>`).join("")}</svg>`;
+    }
+    return h;
+  }
+
   function panneau(titre, sous, corps) {
     const p = $("#panneau");
     p.innerHTML = `<div class="ptete">${PILE.length > 1 ? `<button class="btn retour" aria-label="Retour">‹ Retour</button>` : ""}<button class="fermer" aria-label="Fermer">×</button></div><h2 id="p-titre">${titre}</h2><div class="sous">${sous}</div>${corps}`;
@@ -326,8 +364,9 @@
     if (type === "co") { const c = m.d.concours.find((y) => y.id === id); if (!c) return;
       const ids = new Set(q.archers.map((x) => x.a.id));
       const l = Object.entries(c.resultats || {}).filter(([aid, r]) => ids.has(aid) && r && typeof r === "object").map(([aid, r]) => [archerDe(aid), r]).filter(([a]) => a).sort((x, y) => byName(x[0], y[0]));
+      const futur = (c.dateFin || c.date) >= todayISO();
       return panneau("🏟️ " + esc(c.nom || c.lieu || "Concours"), esc(dLong(c.date)) + (c.dateFin && c.dateFin !== c.date ? " → " + esc(dLong(c.dateFin)) : "") + " · " + nom,
-        fiche([["Lieu", c.lieu], ["Type", c.types]]) + titre2("Archers du club (ordre alphabétique)") + liste(l.map(([a, r]) => li(esc(fullName(a)), r.score != null && r.score !== "" ? "score : " + esc(r.score) : "inscrit", "archer:" + cid + ":" + a.id)), "Aucun archer du club noté sur ce concours.")); }
+        fiche([["Lieu", c.lieu], ["Type", c.types], ["Fédération", c.federation]]) + titre2(futur ? "Archers du club inscrits (ordre alphabétique)" : "Résultats des archers du club (ordre alphabétique)") + liste(l.map(([a, r]) => li(esc(fullName(a)), esc(resTexte(r, futur)), "archer:" + cid + ":" + a.id)), "Aucun archer du club noté sur ce concours.")); }
     if (type === "materiel") { const prets = q.mat.filter((x) => x.archerId || x.pretA), dispo = q.mat.filter((x) => !(x.archerId || x.pretA) && !["reparer", "hs"].includes(x.etat));
       const L = (l) => l.map((x) => li(esc(matNom(x)), esc([x.puissance ? x.puissance + " lbs" : "", x.taille, x.archerId ? "prêté à " + (archerDe(x.archerId) ? fullName(archerDe(x.archerId)) : "?") : x.pretA ? "prêté à " + x.pretA : "", ETAT[x.etat] && x.etat !== "ok" ? ETAT[x.etat] : ""].filter(Boolean).join(" · ")), "mat:" + cid + ":" + x.id));
       return panneau("🔧 Atelier · " + nom, `${pluriel(q.mat.length, "élément")} · ${q.aReparer.length} à réparer · ${prets.length} prêté${prets.length > 1 ? "s" : ""}`,
@@ -341,13 +380,14 @@
       const ent = m.d.entrees.filter((e) => e.archerId === a.id).sort((u, v) => (v.date || "").localeCompare(u.date || "") || v.t - u.t);
       const nouvIds = new Set(x.nouvL);
       const anciennes = ent.filter((e) => !nouvIds.has(e)).slice(0, 8);
-      const cos = m.d.concours.filter((c) => c.resultats && a.id in c.resultats).sort((u, v) => v.date.localeCompare(u.date)).slice(0, 8);
+      const cosTous = m.d.concours.filter((c) => c.resultats && c.resultats[a.id] && typeof c.resultats[a.id] === "object").sort((u, v) => v.date.localeCompare(u.date)), cos = cosTous.slice(0, 10);
       const mat = m.d.materiel.filter((y) => y.archerId === a.id);
       let h = fiche([["Club", (a.clubIds || []).map((c) => m.d.clubs.find((y) => y.id === c)?.nom).filter(Boolean)], ["Âge", age(a.naissance)], ["Arc", a.arcs], ["Fédération", a.federations], ["Catégorie", a.categorie]]);
+      h += titre2("📊 Sa saison en chiffres") + statsSaison(ent, cosTous, a.id);
       if (x.demandes.length) h += titre2("🙋 Demandes") + liste(x.demandes.map((k) => li("Demande l'accès à " + esc(DISC[k] || k), "à accepter dans le carnet")), "");
       if (x.nouvL.length) h += titre2("🔔 Nouveau depuis ta dernière visite") + liste(x.nouvL.slice().sort((u, v) => (v.date || "").localeCompare(u.date || "")).map((e) => li(esc(fmtDate(e.date)), esc(ligneCarnet(e)))), "");
       h += titre2("Son carnet") + liste(anciennes.map((e) => li(esc(fmtDate(e.date)), esc(ligneCarnet(e)))), "Rien de noté ces derniers mois.");
-      if (cos.length) h += titre2("Ses concours") + liste(cos.map((c) => { const r = c.resultats[a.id] || {}; return li(esc(c.nom || c.lieu || "Concours"), esc([fmtDate(c.date), r.score != null && r.score !== "" ? "score : " + r.score : c.date >= todayISO() ? "à venir" : ""].filter(Boolean).join(" · ")), "co:" + cid + ":" + c.id); }), "");
+      if (cos.length) h += titre2("Ses concours et résultats") + liste(cos.map((c) => li(esc(c.nom || c.lieu || "Concours"), esc(fmtDate(c.date) + " · " + resTexte(c.resultats[a.id], (c.dateFin || c.date) >= todayISO())), "co:" + cid + ":" + c.id)), "");
       if (mat.length) h += titre2("Matériel prêté") + liste(mat.map((y) => li(esc(matNom(y)), esc([y.puissance ? y.puissance + " lbs" : "", ETAT[y.etat] && y.etat !== "ok" ? ETAT[y.etat] : ""].filter(Boolean).join(" · ")))), "");
       return panneau("🏠 " + esc(fullName(a)), "La maison de " + esc(a.prenom || fullName(a)), h);
     }

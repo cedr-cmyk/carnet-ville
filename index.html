@@ -78,6 +78,21 @@ header .grow { flex: 1; }
 .fiche { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; font-size: .92rem; }
 .fiche dt { color: var(--muted); } .fiche dd { margin: 0; overflow-wrap: anywhere; }
 .lab.nom { font-size: 9.5px; font-weight: 600; fill: #cbd5e1; }
+/* chiffres de la saison */
+.chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px; margin: 6px 0; }
+.chiffres div { background: var(--bg2); border-radius: 10px; padding: 8px 10px; display: grid; gap: 1px; }
+.chiffres b { font-size: 1.15rem; } .chiffres span { font-size: .72rem; color: var(--muted); }
+.mois { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; height: 70px; margin: 10px 0 4px; align-items: end; }
+.mois div { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; }
+.mois span { width: 100%; min-height: 2px; background: var(--cyan); border-radius: 3px 3px 0 0; }
+.mois small { font-size: .6rem; color: var(--muted); }
+.hbars { display: grid; gap: 4px; margin: 8px 0; font-size: .8rem; }
+.hbars div { display: grid; grid-template-columns: 74px 1fr 40px; align-items: center; gap: 6px; }
+.hbars span { color: var(--muted); } .hbars i { background: var(--bg2); border-radius: 4px; height: 8px; overflow: hidden; } .hbars i b { display: block; height: 100%; background: var(--amber); }
+.hbars em { font-style: normal; text-align: right; }
+.legende-c { margin: 10px 0 2px; font-size: .75rem; color: var(--muted); }
+.courbe { width: 100%; height: auto; margin: 6px 0; background: var(--bg2); border-radius: 10px; }
+.courbe text { font: 600 9px var(--font); fill: var(--ink); }
 /* lignes cliquables du panneau */
 #panneau li:has(.ligne) { padding: 0; background: none; }
 .ligne { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid transparent; background: var(--bg2); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
