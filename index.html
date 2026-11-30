@@ -6,7 +6,8 @@
 <meta name="theme-color" content="#0B1020">
 <title>La ville du carnet</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon-192.png">
+<link rel="icon" href="icon-64.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root {
   --bg: #0B1020; --bg2: #121a33; --panel: #151d36; --line: #26304f; --ink: #EEF1F8; --muted: #9AA4C0;
@@ -18,6 +19,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 button { font: inherit; color: inherit; }
 #app { position: fixed; inset: 0; display: flex; flex-direction: column; }
 header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top, 0px)); background: linear-gradient(#0B1020, #0B1020cc); border-bottom: 1px solid var(--line); z-index: 3; }
+header h1 .logo { width: 28px; height: 28px; border-radius: 7px; vertical-align: -7px; }
 header h1 { margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: .2px; }
 header .m { color: var(--muted); font-size: .85rem; }
 header .grow { flex: 1; }
@@ -68,21 +70,19 @@ header .grow { flex: 1; }
   .court { display: inline !important; }
   .legende { display: none; }
 }
+/* détail */
+#panneau .ptete { display: flex; justify-content: space-between; align-items: center; min-height: 30px; margin: -4px 0 6px; }
+#panneau .ptete .fermer { position: static; margin-left: auto; }
+#panneau .retour { padding: 4px 12px; }
+#panneau .t2 { margin: 16px 0 4px; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; color: var(--amber); }
+.fiche { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 8px 0; font-size: .92rem; }
+.fiche dt { color: var(--muted); } .fiche dd { margin: 0; overflow-wrap: anywhere; }
+.lab.nom { font-size: 9.5px; font-weight: 600; fill: #cbd5e1; }
 /* lignes cliquables du panneau */
 #panneau li:has(.ligne) { padding: 0; background: none; }
 .ligne { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid transparent; background: var(--bg2); border-radius: 10px; padding: 8px 10px; cursor: pointer; }
 .ligne span { flex: 1; } .ligne small { display: block; color: var(--muted); } .ligne b { color: var(--amber); font-size: 1.2rem; }
 .ligne:hover, .ligne:focus-visible { border-color: var(--amber); outline: none; }
-/* le carnet ouvert dans la ville */
-#carnet { position: fixed; z-index: 6; top: 0; right: 0; bottom: 0; width: min(1100px, 68vw); display: none; flex-direction: column; background: var(--bg); border-left: 1px solid var(--line); box-shadow: -20px 0 60px #0009; }
-#carnet.on { display: flex; animation: entre .25s ease-out; }
-@keyframes entre { from { transform: translateX(40px); opacity: 0; } }
-#carnet .cbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top, 0px)); border-bottom: 1px solid var(--line); background: var(--panel); }
-#carnet .cbar .grow { flex: 1; } #carnet .cbar a { text-decoration: none; color: var(--ink); }
-#c-titre { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#carnet iframe { flex: 1; width: 100%; border: 0; background: #0e1712; }
-#carnet .cload { padding: 30px; text-align: center; color: var(--muted); }
-@media (max-width: 900px) { #carnet { width: 100%; border-left: 0; } #c-grand { display: none; } }
 /* écrans */
 .ecran { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px; background: var(--bg); }
 .carte { width: min(400px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 22px; }
@@ -99,7 +99,7 @@ header .grow { flex: 1; }
 <body>
 <div id="app">
   <header>
-    <h1>🏙️ <span class="long">La ville du carnet</span><span class="court">Ville</span></h1><span class="m" id="etat"></span>
+    <h1><img class="logo" src="icon-64.png" alt=""> <span class="long">La ville du carnet</span><span class="court">Ville</span></h1><span class="m" id="etat"></span>
     <span class="grow"></span>
     <button class="btn" id="b-maj" title="Recharger les données">↻</button>
     <button class="btn" id="b-carnet"><span class="long">Ouvrir le carnet</span><span class="court">Carnet</span></button>

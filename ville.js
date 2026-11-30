@@ -1,11 +1,11 @@
-// La ville du carnet — V.0.2
+// La ville du carnet — V.0.3
 // Vue « ville » du carnet d'entraînement, en LECTURE SEULE : un quartier par club, des bâtiments qui s'allument
-// quand il y a quelque chose à faire. Un clic montre le détail, puis ouvre le bon écran du carnet pour agir.
+// quand il y a quelque chose à faire. Un clic montre les données du carnet ici même (fiches, séances, concours, matériel).
 // Règles : aucun classement entre archers (ordre alphabétique, toutes les maisons ont la même taille),
 // aucune statistique de présence, rien n'est écrit dans la base.
 (() => {
   "use strict";
-  const VERSION = "0.2";
+  const VERSION = "0.3";
   const CARNET_URL = "../carnet-entraineur/";
   const CFG = window.CARNET_CONFIG || {};
   const $ = (s) => document.querySelector(s);
@@ -31,16 +31,18 @@
       const r = await sb.from("docs").select("col,id,data").eq("owner", owner).in("col", COLS).range(from, from + 999);
       if (r.error) throw r.error; docs.push(...r.data); if (r.data.length < 1000) break;
     }
-    // séances notées par les archers (seulement ce qu'il faut pour savoir s'il y a du nouveau)
-    const ent = [];
+    // lignes de carnet des 12 derniers mois (seulement les champs utiles à la ville)
+    const ent = [], depuis = addDays(todayISO(), -365);
     for (let from = 0; ; from += 1000) {
-      const r = await sb.from("docs").select("id,data->archerId,data->createdAt,data->majArcher").eq("owner", owner).eq("col", "carnetEntrees").eq("data->>saisiParArcher", "true").range(from, from + 999);
+      const r = await sb.from("docs").select("id,data->archerId,data->date,data->note,data->commentaire,data->saisiParArcher,data->createdAt,data->majArcher,data->paille,data->visuel,data->blason,data->compte,data->compet,data->autre,data->auto").eq("owner", owner).eq("col", "carnetEntrees").gte("data->>date", depuis).range(from, from + 999);
       if (r.error) { console.warn(r.error); break; } ent.push(...r.data); if (r.data.length < 1000) break;
     }
     const d = { enc: !!enc };
     COLS.forEach((c) => (d[c] = []));
     docs.forEach((x) => d[x.col].push({ id: x.id, ...x.data }));
-    d.entrees = ent.map((e) => ({ archerId: e.archerId, t: Number(e.majArcher || e.createdAt || 0) }));
+    const VOLK = ["paille", "visuel", "blason", "compte", "compet", "autre"];
+    d.entrees = ent.map((e) => ({ archerId: e.archerId, date: e.date || "", note: e.note ?? null, com: e.commentaire || "", parArcher: e.saisiParArcher === true, t: Number(e.majArcher || e.createdAt || 0),
+      vol: VOLK.reduce((t, k) => t + (Number(e[k]) || 0) + (Number(e.auto?.[k]) || 0), 0) }));
     d.charge = Date.now();
     ls.set("cache", d);
     return d;
@@ -53,19 +55,21 @@
     let vu = {}; try { vu = JSON.parse(prm.vuSeancesJson || "{}") || {}; } catch (e) {}
     const depart = (aid) => vu[aid] || vu._debut || Date.now() - 14 * 864e5;
     const actifs = d.archers.filter((a) => a.actif !== false && !a.archive);
-    const nouv = (aid) => d.entrees.filter((e) => e.archerId === aid && e.t > depart(aid)).length;
+    const nouvL = (aid) => d.entrees.filter((e) => e.archerId === aid && e.parArcher && e.t > depart(aid));
     const demandes = (a) => Object.entries(a.espace?.demandes || {}).filter(([k, v]) => v?.statut === "attente" && a.espace?.[k] !== true).map(([k]) => k);
     const clubs = d.clubs.slice().sort((a, b) => (a.nom || "").localeCompare(b.nom || "", "fr")).map((c) => {
-      const archers = actifs.filter((a) => (a.clubIds || []).includes(c.id)).sort(byName).map((a) => ({ a, nouv: nouv(a.id), demandes: demandes(a) }));
+      const archers = actifs.filter((a) => (a.clubIds || []).includes(c.id)).sort(byName).map((a) => { const nl = nouvL(a.id); return { a, nouv: nl.length, nouvL: nl, demandes: demandes(a) }; });
       const inscriptions = d.inscriptions.filter((i) => i.clubId === c.id && (i.statut || "nouveau") === "nouveau").sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0));
       const mat = d.materiel.filter((m) => m.clubId === c.id);
       const aReparer = mat.filter((m) => ["reparer", "hs"].includes(m.etat));
       const seances = d.seances.filter((s) => s.clubId === c.id && s.date >= today).sort((x, y) => (x.date + (x.heure || "")).localeCompare(y.date + (y.heure || "")));
+      const seancesPassees = d.seances.filter((s) => s.clubId === c.id && s.date < today).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 6);
       const ids = new Set(archers.map((x) => x.a.id));
       const duClub = (co) => (co.clubIds || []).includes(c.id) || Object.keys(co.resultats || {}).some((id) => ids.has(id));
       const concours = d.concours.filter((co) => (co.dateFin || co.date) >= today && duClub(co)).sort((x, y) => x.date.localeCompare(y.date));
+      const concoursPasses = d.concours.filter((co) => (co.dateFin || co.date) < today && duClub(co)).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 6);
       return {
-        c, archers, inscriptions, mat, aReparer, seances, concours,
+        c, archers, inscriptions, mat, aReparer, seances, seancesPassees, concours, concoursPasses,
         alerte: {
           inscriptions: inscriptions.length ? { n: inscriptions.length, niv: "amber" } : null,
           seances: seances.some((s) => s.date <= dans7) ? { n: seances.filter((s) => s.date <= dans7).length, niv: "cyan" } : null,
@@ -78,7 +82,7 @@
     const rgpd = d.rgpd.filter((x) => x.statut === "nouveau").map((x) => ({ x, a: d.archers.find((a) => a.id === x.archerId) }));
     const retours = d.retours.filter((r) => (r.statut || "nouveau") === "nouveau" && d.archers.some((a) => a.id === r.archerId));
     const partenaires = d.retours.length > 0 || d.archers.some((a) => a.espace?.badges?.testeur === true || a.espace?.badges?.partenaire === true);
-    return { clubs, rgpd, retours, partenaires, prm, archersTous: d.archers };
+    return { clubs, rgpd, retours, partenaires, prm, archersTous: d.archers, d };
   }
 
   // ---------------------------------------------------------------- Dessin isométrique
@@ -155,22 +159,27 @@
     ETIQ = [];
     const pas = BLOC + RUE;
     let fond = "", textes = "";
-    // routes : un grand sol sous tout
-    const rows = Math.ceil(n / cols);
-    fond += sol(-RUE, -RUE, cols * pas + RUE, rows * pas + RUE, "#161f3d");
-    // lampadaires le long des rues
-    for (let r = 0; r <= rows; r++) for (let k = 0; k <= cols * pas; k += 3) { const [x, y] = iso(k - 1, r * pas - 1); fond += `<circle cx="${x}" cy="${y}" r="1.8" fill="#FDE68A" opacity=".55"/>`; }
+    // chaque quartier s'agrandit pour que chaque archer ait sa maison
+    blocs.forEach((b) => (b.prof = b.type === "centre" ? BLOC : profClub(b.q)));
+    const rows = Math.ceil(n / cols), hauteurs = [];
+    for (let r = 0; r < rows; r++) hauteurs.push(Math.max(...blocs.slice(r * cols, r * cols + cols).map((b) => b.prof)));
+    const debutRang = hauteurs.map((_, r) => hauteurs.slice(0, r).reduce((t, h) => t + h + RUE, 0));
+    const total = hauteurs.reduce((t, h) => t + h + RUE, 0);
+    fond += sol(-RUE, -RUE, cols * pas + RUE, total + RUE, "#161f3d"); // les rues
+    for (let r = 0; r <= rows; r++) { const jj = r < rows ? debutRang[r] : total; for (let k = 0; k <= cols * pas; k += 3) { const [x, y] = iso(k - 1, jj - 1); fond += `<circle cx="${x}" cy="${y}" r="1.8" fill="#FDE68A" opacity=".55"/>`; } }
     blocs.forEach((b, idx) => {
-      const bi = (idx % cols) * pas, bj = Math.floor(idx / cols) * pas;
-      if (b.type === "centre") { const r = blocCentre(bi, bj, m); fond += r.fond; items.push(...r.items); textes += r.texte; }
-      else { const r = blocClub(bi, bj, b.q); fond += r.fond; items.push(...r.items); textes += r.texte; }
+      const bi = (idx % cols) * pas, bj = debutRang[Math.floor(idx / cols)];
+      const r = b.type === "centre" ? blocCentre(bi, bj, m) : blocClub(bi, bj, b.q, b.prof);
+      fond += r.fond; items.push(...r.items); textes += r.texte;
     });
     items.sort((a, b) => a[0] - b[0]);
-    const all = [iso(-RUE, -RUE), iso(cols * pas, -RUE), iso(cols * pas, rows * pas), iso(-RUE, rows * pas)];
+    const all = [iso(-RUE, -RUE), iso(cols * pas, -RUE), iso(cols * pas, total), iso(-RUE, total)];
     const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
-    return { svg: fond + items.map((x) => x[1]).join("") + ETIQ.join("") + textes, box: { x: Math.min(...xs) - 20, y: Math.min(...ys) - 120, w: Math.max(...xs) - Math.min(...xs) + 40, h: Math.max(...ys) - Math.min(...ys) + 160 } };
+    return { svg: fond + items.map((x) => x[1]).join("") + ETIQ.join("") + textes, box: { x: Math.min(...xs) - 230, y: Math.min(...ys) - 120, w: Math.max(...xs) - Math.min(...xs) + 460, h: Math.max(...ys) - Math.min(...ys) + 160 } };
   }
   const prof = (i, j, w, d) => i + w + j + d;
+  const PAR_RANG = 7, ECART_I = 1.4, ECART_J = 1.9;
+  const profClub = (q) => Math.max(BLOC, 7.3 + Math.max(1, Math.ceil(q.archers.length / PAR_RANG)) * ECART_J + 0.4);
 
   function blocCentre(bi, bj, m) {
     const items = [];
@@ -183,14 +192,14 @@
     B({ i: bi + 7.2, j: bj + 1, w: 2.8, d: 2.2, h: 36, col: "#7f1d1d", al: rg, label: "Bureau RGPD", cle: "rgpd", aria: "Bureau RGPD : demandes de suppression de données" });
     B({ i: bi + 1, j: bj + 7.3, w: 3, d: 2.4, h: 30, col: "#3f3a6b", al: null, label: "Bibliothèque", cle: "docs", toitH: 14, toitCol: "#6d28d9", aria: "Bibliothèque : documents et exercices" });
     if (m.partenaires) B({ i: bi + 7.2, j: bj + 7.3, w: 2.6, d: 2.4, h: 28, col: "#365314", al: m.retours.length ? { n: m.retours.length, niv: "amber" } : null, label: "★ Partenaires", cle: "partenaires", aria: "Partenaires : retours des testeurs" });
-    const [tx, ty] = iso(bi, bj + BLOC); const texte = `<text class="quartier" x="${tx + 10}" y="${ty + 34}">Centre-ville</text>`;
+    const [tx, ty] = iso(bi, bj + BLOC); const texte = `<text class="quartier" x="${tx - 8}" y="${ty + 22}" text-anchor="end">Centre-ville</text>`;
     return { fond, items, texte };
   }
   function antenne(i, j, h) { const [x, y] = iso(i, j, h); return `<line x1="${x}" y1="${y}" x2="${x}" y2="${y - 26}" stroke="#94a3b8" stroke-width="2"/><circle class="halo" cx="${x}" cy="${y - 28}" r="3.5" fill="#EF4444"/>`; }
 
-  function blocClub(bi, bj, q) {
+  function blocClub(bi, bj, q, P = BLOC) {
     const items = [], col = hexOk(q.c.couleur) || "#3b82f6";
-    let fond = `<g data-bat="quartier:${esc(q.c.id)}" data-quartier="${esc(q.c.id)}">${sol(bi, bj, BLOC, BLOC, shade(col, .28), col)}</g>`;
+    let fond = `<g data-bat="quartier:${esc(q.c.id)}" data-quartier="${esc(q.c.id)}">${sol(bi, bj, BLOC, P, shade(col, .28), col)}</g>`;
     fond += sol(bi + 0.3, bj + 6.4, BLOC - 0.6, 0.5, "#2a3560"); // petite rue intérieure
     const B = (o) => items.push([prof(o.i, o.j, o.w, o.d), batiment({ ...o, cle: o.cle + ":" + q.c.id })]);
     const al = q.alerte;
@@ -198,22 +207,18 @@
     B({ i: bi + 4.6, j: bj + 0.8, w: 4.2, d: 2.6, h: 14, col: "#14532d", al: al.seances, label: "Pas de tir", cle: "seances", fen: 2, aria: "Pas de tir : séances", deco: cibles(bi + 4.6, bj + 0.8, 4.2, 2.6, 14) });
     B({ i: bi + 0.8, j: bj + 3.6, w: 3, d: 2.4, h: 22, col: "#7c2d12", al: al.concours, label: "Stade", cle: "concours", aria: "Stade : concours", deco: stade(bi + 0.8, bj + 3.6, 3, 2.4, 22) });
     B({ i: bi + 5.4, j: bj + 3.8, w: 2.4, d: 2.0, h: 26, col: "#57534e", al: al.materiel, label: "Atelier", cle: "materiel", aria: "Atelier : matériel", deco: cheminee(bi + 7.1, bj + 4.2, 26, !!al.materiel) });
-    // quartier des archers : une maison identique par archer, par ordre alphabétique
-    const max = 14, l = q.archers.slice(0, q.archers.length > max ? max - 1 : max);
-    l.forEach((x, k) => {
-      const i = bi + 0.7 + (k % 7) * 1.4, j = bj + 7.3 + Math.floor(k / 7) * 1.7;
+    // quartier des archers : chaque archer a SA maison, toutes identiques, par ordre alphabétique
+    q.archers.forEach((x, k) => {
+      const i = bi + 0.7 + (k % PAR_RANG) * ECART_I, j = bj + 7.4 + Math.floor(k / PAR_RANG) * ECART_J;
       const alA = x.nouv + x.demandes.length ? { n: x.nouv + x.demandes.length, niv: "amber" } : null;
       items.push([prof(i, j, 1, 1), batiment({ i, j, w: 1, d: 1, h: 13, col: "#a8a29e", al: alA, label: "", cle: "archer:" + q.c.id + ":" + x.a.id, toitH: 9, toitCol: shade(col, .85), fen: 1, aria: "Maison de " + fullName(x.a) })]);
+      const [lx, ly] = iso(i + 1, j + 1); ETIQ.push(`<text class="lab nom" x="${lx}" y="${ly + 11}" text-anchor="middle">${esc((x.a.prenom || fullName(x.a)).slice(0, 10))}</text>`);
     });
-    if (q.archers.length > max) {
-      const k = max - 1, i = bi + 0.7 + (k % 7) * 1.4, j = bj + 7.3 + Math.floor(k / 7) * 1.7;
-      items.push([prof(i, j, 1, 1), batiment({ i, j, w: 1, d: 1, h: 13, col: "#475569", al: null, label: "+" + (q.archers.length - (max - 1)), cle: "archers:" + q.c.id, fen: 1, aria: "Tous les archers du club" })]);
-    }
     if (!q.archers.length) { const [x, y] = iso(bi + 5.5, bj + 8.3); fond += `<text class="lab" x="${x}" y="${y}" text-anchor="middle">Pas encore d'archer</text>`; }
     // panneau du quartier des archers
     const alQ = al.archers; const [px, py] = iso(bi + 0.2, bj + 7.0);
     fond += `<g class="bat" tabindex="0" role="button" data-bat="archers:${esc(q.c.id)}" aria-label="Quartier des archers${alQ ? ` : ${alQ.n} à voir` : ""}"><rect x="${px - 2}" y="${py - 40}" width="4" height="40" fill="#94a3b8"/><rect class="top" x="${px - 75}" y="${py - 58}" width="80" height="22" rx="5" fill="${alQ ? NIV.amber : "#334155"}"/><text x="${px - 35}" y="${py - 43}" text-anchor="middle" style="font:700 11px system-ui;fill:${alQ ? "#111" : "#e2e8f0"}">${alQ ? alQ.n + " · " : ""}Archers ›</text></g>`;
-    const [tx, ty] = iso(bi, bj + BLOC); const texte = `<g class="bat" tabindex="0" role="button" data-bat="quartier:${esc(q.c.id)}" aria-label="Zoomer sur ${esc(q.c.nom || "le club")}"><text class="quartier" x="${tx + 10}" y="${ty + 34}" style="fill:${shade(col, 1.6)};pointer-events:auto;cursor:pointer">${esc(q.c.nom || "Club")}</text></g>`;
+    const [tx, ty] = iso(bi, bj + P); const texte = `<g class="bat" tabindex="0" role="button" data-bat="quartier:${esc(q.c.id)}" aria-label="Zoomer sur ${esc(q.c.nom || "le club")}"><text class="quartier" x="${tx - 8}" y="${ty + 22}" text-anchor="end" style="fill:${shade(col, 1.6)};pointer-events:auto;cursor:pointer">${esc(q.c.nom || "Club")}</text></g>`;
     return { fond, items, texte };
   }
   function drapeau(i, j, h, col) { const [x, y] = iso(i, j, h); return `<line x1="${x}" y1="${y}" x2="${x}" y2="${y - 24}" stroke="#cbd5e1" stroke-width="1.6"/><polygon points="${x},${y - 24} ${x + 16},${y - 19} ${x},${y - 14}" fill="${col}"/>`; }
@@ -266,92 +271,86 @@
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermer(); });
   }
 
-  // ---------------------------------------------------------------- Le carnet ouvert dans la ville
-  // Le carnet s'ouvre dans une fenêtre par-dessus la ville (même adresse, même compte) : on y travaille
-  // normalement, et en revenant, la ville se met à jour. La ville pilote le carnet en « cliquant » pour toi
-  // sur le bon club, le bon onglet puis la bonne fiche (archer, séance, concours, inscription, matériel).
-  let carnetPret = null, actionsEnAttente = null;
-  function fenetreCarnet() {
-    let f = $("#carnet");
-    if (f) return f;
-    f = document.createElement("section"); f.id = "carnet"; f.setAttribute("aria-label", "Le carnet");
-    f.innerHTML = `<div class="cbar"><button class="btn" id="c-retour">← Ville</button><span id="c-titre"></span><span class="grow"></span><a class="btn" id="c-grand" href="${CARNET_URL}" target="_blank" rel="noopener">Ouvrir en grand ↗</a></div><div class="cload">Ouverture du carnet…</div><iframe title="Carnet d'entraînement"></iframe>`;
-    document.body.append(f);
-    f.querySelector("#c-retour").onclick = fermerCarnet;
-    const ifr = f.querySelector("iframe");
-    carnetPret = new Promise((ok) => {
-      ifr.addEventListener("load", () => {
-        const t0 = Date.now();
-        const attendre = () => {
-          // prêt quand les onglets et les chips des clubs sont affichés (les données sont arrivées)
-          let pret = false; try { const d = ifr.contentDocument; pret = !!d.querySelector("#tabs [data-tab]") && !!d.querySelector("#view [data-club], #view .row, #view .card"); } catch (e) {}
-          if (pret || Date.now() - t0 > 20000) { f.querySelector(".cload")?.remove(); setTimeout(() => ok(pret), pret ? 300 : 0); } else setTimeout(attendre, 150);
-        };
-        attendre();
-      }, { once: true });
-    });
-    ifr.src = CARNET_URL + "#accueil";
-    return f;
-  }
-  // clic simulé dans le carnet : il réagit comme si tu avais touché le bouton toi-même
-  function cliquer(win, attrs) {
-    const doc = win.document, b = doc.createElement("button"); b.type = "button"; b.hidden = true; if ("club" in attrs) b.className = "chip";
-    Object.entries(attrs).forEach(([k, v]) => b.setAttribute("data-" + k, v)); doc.body.append(b); b.click(); b.remove();
-  }
-  async function versCarnet(etapes, titre) {
-    const f = fenetreCarnet(); f.classList.add("on"); document.body.classList.add("carnet-on");
-    $("#c-titre").textContent = titre || "";
-    fermer();
-    const pret = await carnetPret;
-    const win = f.querySelector("iframe").contentWindow;
-    if (!pret) return; // le carnet s'est ouvert mais n'est pas prêt (connexion, maintenance…) : on le laisse tel quel
-    try {
-      const clubId = etapes.club;
-      if (clubId) cliquer(win, { club: clubId });
-      if (etapes.tab) cliquer(win, { tab: etapes.tab });
-      const fiche = Object.entries(etapes).find(([k]) => !["club", "tab"].includes(k));
-      if (fiche) setTimeout(() => cliquer(win, { [fiche[0]]: fiche[1] }), 60);
-      win.focus();
-    } catch (e) { console.warn("carnet", e); }
-  }
-  function fermerCarnet() { $("#carnet")?.classList.remove("on"); document.body.classList.remove("carnet-on"); demarrer(); }
-
-  // ---------------------------------------------------------------- Panneau de détail
-  function panneau(titre, sous, corps, actions) {
-    const p = $("#panneau");
-    p.innerHTML = `<button class="fermer" aria-label="Fermer">×</button><h2 id="p-titre">${titre}</h2><div class="sous">${sous}</div>${corps}<div class="actions">${actions.map(([lib, et, prim]) => `<button class="btn ${prim ? "primary" : ""}" data-go='${esc(JSON.stringify(et))}'>${esc(lib)}</button>`).join("")}</div>`;
-    p.classList.add("on");
-    p.querySelector(".fermer").onclick = fermer;
-    p.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => versCarnet(JSON.parse(b.dataset.go), b.dataset.titre || b.textContent.trim())));
-  }
-  const fermer = () => $("#panneau").classList.remove("on");
+  // ---------------------------------------------------------------- Panneau de détail (les données du carnet, dans la ville)
+  // On reste dans la ville : chaque ligne ouvre son détail ici même, « ‹ Retour » remonte d'un cran.
+  let PILE = [];
+  const fermer = () => { $("#panneau").classList.remove("on"); PILE = []; };
   const liste = (l, vide) => (l.length ? `<ul>${l.join("")}</ul>` : `<p class="vide">${vide}</p>`);
-  // une ligne cliquable qui ouvre directement la fiche dans le carnet
-  const li = (t, s, et) => (et ? `<li><button class="ligne" data-go='${esc(JSON.stringify(et))}' data-titre="${esc(String(t).replace(/<[^>]+>/g, ""))}"><span>${t}${s ? `<small>${s}</small>` : ""}</span><b aria-hidden="true">›</b></button></li>` : `<li>${t}${s ? `<small>${s}</small>` : ""}</li>`);
+  const li = (t, s, voir) => (voir ? `<li><button class="ligne" data-voir="${esc(voir)}"><span>${t}${s ? `<small>${s}</small>` : ""}</span><b aria-hidden="true">›</b></button></li>` : `<li>${t}${s ? `<small>${s}</small>` : ""}</li>`);
+  const titre2 = (t) => `<h3 class="t2">${t}</h3>`;
+  const fiche = (l) => `<dl class="fiche">${l.filter(([, v]) => v != null && v !== "" && !(Array.isArray(v) && !v.length)).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(Array.isArray(v) ? v.join(", ") : v)}</dd>`).join("")}</dl>`;
+  const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? "s" : ""}`;
+  const dLong = (iso) => (iso ? new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "");
+  const dTs = (t) => (t ? new Date(t).toLocaleDateString("fr-FR") : "");
+  const age = (n) => { if (!n) return ""; const d = new Date(n + "T12:00:00"), t = new Date(); let a = t.getFullYear() - d.getFullYear(); if (t.getMonth() < d.getMonth() || (t.getMonth() === d.getMonth() && t.getDate() < d.getDate())) a--; return a + " ans"; };
   const DISC = { tir: "le tir compté", campagne: "le parcours campagne", run: "le run-archery", flechettes: "les fléchettes", "3d": "le parcours 3D" };
+  const ETAT = { ok: "en état", reparer: "à réparer", hs: "hors service" };
+  const ligneCarnet = (e) => [e.vol ? pluriel(e.vol, "flèche") : "", e.note != null && e.note !== "" ? `ressenti ${e.note}/10` : "", e.parArcher ? "noté par l'archer" : "noté par toi"].filter(Boolean).join(" · ") + (e.com ? ` — « ${String(e.com).slice(0, 140)} »` : "");
+  const matNom = (x) => [x.nom || x.type || "Matériel", x.numero ? "n°" + x.numero : ""].filter(Boolean).join(" ");
 
-  function ouvrir(cle) {
-    const [type, cid, aid] = cle.split(":"), m = MODELE, q = m.clubs.find((x) => x.c.id === cid), nom = q ? esc(q.c.nom) : "";
-    if (type === "quartier" && q) return allerA(cid);
-    if (type === "qg") return panneau("🏢 Ton QG", "Les réglages du carnet", `<p class="vide">Tes paramètres, l'accès des encadrants, les thèmes et les sauvegardes.</p>`, [["Ouvrir les paramètres", { tab: "parametres" }, true]]);
-    if (type === "docs") return panneau("📚 Bibliothèque", "Documents, fiches et exercices", `<p class="vide">Tous tes documents et fiches d'exercices.</p>`, [["Ouvrir les documents", { tab: "exos" }, true]]);
-    if (type === "rgpd") return panneau("🔒 Bureau RGPD", m.rgpd.length ? `${m.rgpd.length} demande${m.rgpd.length > 1 ? "s" : ""} de suppression à traiter sous 30 jours` : "Aucune demande en cours",
-      liste(m.rgpd.map(({ x, a }) => li(esc(a ? fullName(a) : "Archer déjà supprimé"), `demandée le ${new Date(x.createdAt || 0).toLocaleDateString("fr-FR")} · à faire avant le ${new Date((x.createdAt || 0) + 30 * 864e5).toLocaleDateString("fr-FR")}`, { club: "all", tab: "accueil" })), "Rien à faire."), [["Traiter dans le carnet", { club: "all", tab: "accueil" }, true]]);
-    if (type === "partenaires") return panneau("★ Partenaires", m.retours.length ? `${m.retours.length} nouveau${m.retours.length > 1 ? "x" : ""} retour${m.retours.length > 1 ? "s" : ""}` : "Pas de nouveau retour",
-      liste(m.retours.slice(0, 12).map((r) => { const a = m.archersTous.find((x) => x.id === r.archerId); return li(esc(a ? fullName(a) : ""), esc(String(r.texte || "").slice(0, 120)), { tab: "retours" }); }), "Tout est lu."), [["Ouvrir Partenaires", { tab: "retours" }, true]]);
+  function panneau(titre, sous, corps) {
+    const p = $("#panneau");
+    p.innerHTML = `<div class="ptete">${PILE.length > 1 ? `<button class="btn retour" aria-label="Retour">‹ Retour</button>` : ""}<button class="fermer" aria-label="Fermer">×</button></div><h2 id="p-titre">${titre}</h2><div class="sous">${sous}</div>${corps}`;
+    p.classList.add("on"); p.scrollTop = 0;
+    p.querySelector(".fermer").onclick = fermer;
+    p.querySelector(".retour")?.addEventListener("click", () => { PILE.pop(); const c = PILE.pop(); ouvrir(c); });
+    p.querySelectorAll("[data-voir]").forEach((b) => (b.onclick = () => ouvrir(b.dataset.voir, true)));
+  }
+  // ouvrir(cle) depuis la carte : nouvelle pile ; ouvrir(cle, true) depuis le panneau : on empile
+  function ouvrir(cle, empiler) {
+    if (!cle) return;
+    const [type, cid, id] = cle.split(":"), m = MODELE, q = m.clubs.find((x) => x.c.id === cid), nom = q ? esc(q.c.nom) : "";
+    if (type === "quartier") { if (q) allerA(cid); return; }
+    PILE = empiler ? [...PILE, cle] : [cle];
+    const archerDe = (aid) => m.archersTous.find((a) => a.id === aid);
+    if (type === "qg") { const n = m.clubs.reduce((t, x) => t + x.archers.length, 0);
+      return panneau("🏢 Ton QG", "Ta ville en un coup d'œil", liste(m.clubs.map((x) => li(esc(x.c.nom), [pluriel(x.archers.length, "archer"), x.seances.length ? pluriel(x.seances.length, "séance") + " à venir" : "", x.aReparer.length ? x.aReparer.length + " à réparer" : ""].filter(Boolean).join(" · "), "archers:" + x.c.id)), "") + `<p class="vide">${pluriel(m.clubs.length, "club")} · ${pluriel(n, "archer")} en activité. Les réglages se font dans le carnet.</p>`); }
+    if (type === "docs") return panneau("📚 Bibliothèque", "Documents, fiches et exercices", `<p class="vide">Les documents restent rangés dans le carnet (onglet Documents).</p>`);
+    if (type === "rgpd") return panneau("🔒 Bureau RGPD", m.rgpd.length ? `${pluriel(m.rgpd.length, "demande")} de suppression à traiter sous 30 jours` : "Aucune demande en cours",
+      liste(m.rgpd.map(({ x, a }) => li(esc(a ? fullName(a) : "Archer déjà supprimé"), `demandée le ${dTs(x.createdAt)} · à faire avant le ${dTs((x.createdAt || 0) + 30 * 864e5)}${x.message ? " · « " + esc(x.message) + " »" : ""}`)), "Rien à faire.") + (m.rgpd.length ? `<p class="vide">La suppression se fait dans le carnet (Accueil).</p>` : ""));
+    if (type === "partenaires") return panneau("★ Partenaires", m.retours.length ? pluriel(m.retours.length, "nouveau retour").replace("nouveaus", "nouveaux") : "Pas de nouveau retour",
+      liste(m.retours.map((r) => { const a = archerDe(r.archerId); return li(esc(a ? fullName(a) : ""), esc([r.type, dTs(r.createdAt)].filter(Boolean).join(" · ")) + (r.texte ? `<br>« ${esc(r.texte)} »` : "")); }), "Tout est lu."));
     if (!q) return;
-    if (type === "inscriptions") return panneau("🏛️ Accueil · " + nom, q.inscriptions.length ? `${q.inscriptions.length} inscription${q.inscriptions.length > 1 ? "s" : ""} à valider` : "Aucune inscription en attente",
-      liste(q.inscriptions.map((i) => li(esc(`${i.prenom || ""} ${i.nom || ""}`.trim()), esc([(i.arcs || []).join(", "), new Date(i.createdAt || 0).toLocaleDateString("fr-FR")].filter(Boolean).join(" · ")), { club: cid, tab: "archers", insc: i.id })), "Rien à valider."), [["Voir les archers du club", { club: cid, tab: "archers" }, true]]);
-    if (type === "seances") return panneau("🎯 Pas de tir · " + nom, q.seances.length ? "Séances à venir · touche une séance pour l'ouvrir" : "Aucune séance prévue",
-      liste(q.seances.slice(0, 8).map((s) => li(esc(fmtDate(s.date)) + (s.heure ? " · " + esc(s.heure) : ""), esc(s.titre || s.theme || s.lieu || ""), { club: cid, tab: "seances", seance: s.id })), "Crée les prochaines séances dans le carnet."), [["Toutes les séances", { club: cid, tab: "seances" }, true]]);
-    if (type === "concours") return panneau("🏟️ Stade · " + nom, q.concours.length ? "Concours à venir · touche un concours pour l'ouvrir" : "Aucun concours à venir",
-      liste(q.concours.slice(0, 8).map((c) => li(esc(c.nom || c.lieu || "Concours"), esc([fmtDate(c.date), c.lieu].filter(Boolean).join(" · ")), { club: cid, tab: "concours", concours: c.id })), "Rien de prévu pour l'instant."), [["Tout le calendrier", { club: cid, tab: "concours" }, true]]);
-    if (type === "materiel") return panneau("🔧 Atelier · " + nom, q.aReparer.length ? `${q.aReparer.length} à réparer · touche un élément pour l'ouvrir` : "Tout le matériel est en état",
-      liste(q.aReparer.map((x) => li(esc(x.nom || x.type || "Matériel"), x.etat === "hs" ? "hors service" : "à réparer", { club: cid, tab: "materiel", mat: x.id })), `${q.mat.length} élément${q.mat.length > 1 ? "s" : ""} dans l'atelier, rien à réparer.`), [["Tout le matériel", { club: cid, tab: "materiel" }, true]]);
-    if (type === "archers") return panneau("🏘️ Archers · " + nom, `${q.archers.length} archer${q.archers.length > 1 ? "s" : ""}, par ordre alphabétique · touche un nom pour ouvrir sa fiche`,
-      liste(q.archers.map((x) => li(esc(fullName(x.a)), quoiDeNeuf(x), { club: cid, tab: "archers", archer: x.a.id })), "Pas encore d'archer dans ce club."), [["Tous les archers", { club: cid, tab: "archers" }, true]]);
-    if (type === "archer") { const x = q.archers.find((y) => y.a.id === aid); if (!x) return;
-      return panneau("🏠 " + esc(fullName(x.a)), nom, `<p class="vide">${quoiDeNeuf(x) || "Rien de nouveau."}</p>`, [["Ouvrir sa fiche", { club: cid, tab: "archers", archer: x.a.id }, true]]); }
+    if (type === "inscriptions") return panneau("🏛️ Accueil · " + nom, q.inscriptions.length ? `${pluriel(q.inscriptions.length, "inscription")} à valider` : "Aucune inscription en attente",
+      liste(q.inscriptions.map((i) => li(esc(`${i.prenom || ""} ${i.nom || ""}`.trim()), esc([age(i.naissance), (i.arcs || []).join(", "), "reçue le " + dTs(i.createdAt)].filter(Boolean).join(" · ")), "insc:" + cid + ":" + i.id)), "Rien à valider.") + (q.inscriptions.length ? `<p class="vide">La validation (création de la fiche et du code) se fait dans le carnet.</p>` : ""));
+    if (type === "insc") { const i = q.inscriptions.find((x) => x.id === id); if (!i) return; const lic = i.licences || {};
+      return panneau("📝 " + esc(`${i.prenom || ""} ${i.nom || ""}`.trim()), "Inscription reçue le " + dTs(i.createdAt) + " · " + nom, fiche([["Naissance", i.naissance ? `${dLong(i.naissance)} (${age(i.naissance)})` : ""], ["Sexe", { F: "Femme", H: "Homme" }[i.sexe]], ["Arc", i.arcs], ["Fédération", i.federations], ["Licence FFTA", lic.FFTA], ["Licence UFOLEP", lic.UFOLEP], ["Téléphone", i.tel], ["Téléphone 2", i.tel2], ["Mail", i.email], ["Objectifs", i.objectifs], ["Message", i.message]])); }
+    if (type === "seances") return panneau("🎯 Pas de tir · " + nom, q.seances.length ? pluriel(q.seances.length, "séance") + " à venir" : "Aucune séance prévue",
+      liste(q.seances.slice(0, 12).map((x) => li(esc(fmtDate(x.date)) + (x.heure ? " · " + esc(x.heure) : ""), esc(x.theme || x.titre || x.lieu || ""), "seance:" + cid + ":" + x.id)), "Rien de prévu pour l'instant.")
+      + (q.seancesPassees.length ? titre2("Dernières séances") + liste(q.seancesPassees.map((x) => li(esc(fmtDate(x.date)), esc(x.theme || x.titre || ""), "seance:" + cid + ":" + x.id)), "") : ""));
+    if (type === "seance") { const x = m.d.seances.find((y) => y.id === id); if (!x) return;
+      return panneau("🎯 " + esc(x.theme || x.titre || "Séance"), esc(dLong(x.date)) + " · " + nom, fiche([["Heure", [x.heure, x.fin].filter(Boolean).join(" – ")], ["Lieu", x.lieu], ["Thème", x.theme], ["Objectif", x.objectif], ["Notes", x.notes]])); }
+    if (type === "concours") return panneau("🏟️ Stade · " + nom, q.concours.length ? pluriel(q.concours.length, "concours") + " à venir" : "Aucun concours à venir",
+      liste(q.concours.map((c) => li(esc(c.nom || c.lieu || "Concours"), esc([fmtDate(c.date), c.lieu].filter(Boolean).join(" · ")), "co:" + cid + ":" + c.id)), "Rien de prévu pour l'instant.")
+      + (q.concoursPasses.length ? titre2("Derniers concours") + liste(q.concoursPasses.map((c) => li(esc(c.nom || c.lieu || "Concours"), esc(fmtDate(c.date)), "co:" + cid + ":" + c.id)), "") : ""));
+    if (type === "co") { const c = m.d.concours.find((y) => y.id === id); if (!c) return;
+      const ids = new Set(q.archers.map((x) => x.a.id));
+      const l = Object.entries(c.resultats || {}).filter(([aid, r]) => ids.has(aid) && r && typeof r === "object").map(([aid, r]) => [archerDe(aid), r]).filter(([a]) => a).sort((x, y) => byName(x[0], y[0]));
+      return panneau("🏟️ " + esc(c.nom || c.lieu || "Concours"), esc(dLong(c.date)) + (c.dateFin && c.dateFin !== c.date ? " → " + esc(dLong(c.dateFin)) : "") + " · " + nom,
+        fiche([["Lieu", c.lieu], ["Type", c.types]]) + titre2("Archers du club (ordre alphabétique)") + liste(l.map(([a, r]) => li(esc(fullName(a)), r.score != null && r.score !== "" ? "score : " + esc(r.score) : "inscrit", "archer:" + cid + ":" + a.id)), "Aucun archer du club noté sur ce concours.")); }
+    if (type === "materiel") { const prets = q.mat.filter((x) => x.archerId || x.pretA), dispo = q.mat.filter((x) => !(x.archerId || x.pretA) && !["reparer", "hs"].includes(x.etat));
+      const L = (l) => l.map((x) => li(esc(matNom(x)), esc([x.puissance ? x.puissance + " lbs" : "", x.taille, x.archerId ? "prêté à " + (archerDe(x.archerId) ? fullName(archerDe(x.archerId)) : "?") : x.pretA ? "prêté à " + x.pretA : "", ETAT[x.etat] && x.etat !== "ok" ? ETAT[x.etat] : ""].filter(Boolean).join(" · ")), "mat:" + cid + ":" + x.id));
+      return panneau("🔧 Atelier · " + nom, `${pluriel(q.mat.length, "élément")} · ${q.aReparer.length} à réparer · ${prets.length} prêté${prets.length > 1 ? "s" : ""}`,
+        (q.aReparer.length ? titre2("À réparer") + liste(L(q.aReparer), "") : "") + (prets.length ? titre2("Prêtés") + liste(L(prets), "") : "") + titre2("Disponibles") + liste(L(dispo), "Rien de disponible.")); }
+    if (type === "mat") { const x = q.mat.find((y) => y.id === id); if (!x) return; const a = x.archerId ? archerDe(x.archerId) : null;
+      return panneau("🔧 " + esc(matNom(x)), nom, fiche([["Type", x.type], ["Numéro", x.numero], ["Puissance", x.puissance ? x.puissance + " lbs" : ""], ["Taille", x.taille], ["État", ETAT[x.etat] || x.etat], ["Prêté à", a ? fullName(a) : x.pretA], ["Notes", x.notes || x.remarque]])); }
+    if (type === "archers") return panneau("🏘️ Archers · " + nom, `${pluriel(q.archers.length, "archer")}, par ordre alphabétique`,
+      liste(q.archers.map((x) => li(esc(fullName(x.a)), quoiDeNeuf(x), "archer:" + cid + ":" + x.a.id)), "Pas encore d'archer dans ce club."));
+    if (type === "archer") {
+      const x = q.archers.find((y) => y.a.id === id) || { a: archerDe(id), nouv: 0, nouvL: [], demandes: [] }; if (!x.a) return; const a = x.a;
+      const ent = m.d.entrees.filter((e) => e.archerId === a.id).sort((u, v) => (v.date || "").localeCompare(u.date || "") || v.t - u.t);
+      const nouvIds = new Set(x.nouvL);
+      const anciennes = ent.filter((e) => !nouvIds.has(e)).slice(0, 8);
+      const cos = m.d.concours.filter((c) => c.resultats && a.id in c.resultats).sort((u, v) => v.date.localeCompare(u.date)).slice(0, 8);
+      const mat = m.d.materiel.filter((y) => y.archerId === a.id);
+      let h = fiche([["Club", (a.clubIds || []).map((c) => m.d.clubs.find((y) => y.id === c)?.nom).filter(Boolean)], ["Âge", age(a.naissance)], ["Arc", a.arcs], ["Fédération", a.federations], ["Catégorie", a.categorie]]);
+      if (x.demandes.length) h += titre2("🙋 Demandes") + liste(x.demandes.map((k) => li("Demande l'accès à " + esc(DISC[k] || k), "à accepter dans le carnet")), "");
+      if (x.nouvL.length) h += titre2("🔔 Nouveau depuis ta dernière visite") + liste(x.nouvL.slice().sort((u, v) => (v.date || "").localeCompare(u.date || "")).map((e) => li(esc(fmtDate(e.date)), esc(ligneCarnet(e)))), "");
+      h += titre2("Son carnet") + liste(anciennes.map((e) => li(esc(fmtDate(e.date)), esc(ligneCarnet(e)))), "Rien de noté ces derniers mois.");
+      if (cos.length) h += titre2("Ses concours") + liste(cos.map((c) => { const r = c.resultats[a.id] || {}; return li(esc(c.nom || c.lieu || "Concours"), esc([fmtDate(c.date), r.score != null && r.score !== "" ? "score : " + r.score : c.date >= todayISO() ? "à venir" : ""].filter(Boolean).join(" · ")), "co:" + cid + ":" + c.id); }), "");
+      if (mat.length) h += titre2("Matériel prêté") + liste(mat.map((y) => li(esc(matNom(y)), esc([y.puissance ? y.puissance + " lbs" : "", ETAT[y.etat] && y.etat !== "ok" ? ETAT[y.etat] : ""].filter(Boolean).join(" · ")))), "");
+      return panneau("🏠 " + esc(fullName(a)), "La maison de " + esc(a.prenom || fullName(a)), h);
+    }
   }
   // zoom en douceur sur un quartier
   function allerA(cid) {
@@ -407,9 +406,9 @@
     sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } });
     interactions();
     $("#b-maj").onclick = () => demarrer();
-    $("#b-carnet").onclick = () => versCarnet({ tab: "accueil" }, "Accueil");
+    $("#b-carnet").onclick = () => { location.href = CARNET_URL; };
     addEventListener("resize", () => MODELE && vue());
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && MODELE && !document.body.classList.contains("carnet-on")) demarrer(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && MODELE) demarrer(); });
     demarrer();
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   });
