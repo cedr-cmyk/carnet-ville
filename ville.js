@@ -1,11 +1,11 @@
-// La ville du carnet — V.0.6
+// La ville du carnet — V.0.6.1
 // Vue « ville » du carnet d'entraînement, en LECTURE SEULE : un quartier par club, des bâtiments qui s'allument
 // quand il y a quelque chose à faire. Un clic montre les données du carnet ici même (fiches, séances, concours, matériel).
 // Règles : aucun classement entre archers (ordre alphabétique, toutes les maisons ont la même taille),
 // aucune statistique de présence, rien n'est écrit dans la base.
 (() => {
   "use strict";
-  const VERSION = "0.6";
+  const VERSION = "0.6.1";
   const CARNET_URL = "../carnet-entraineur/";
   const CFG = window.CARNET_CONFIG || {};
   const $ = (s) => document.querySelector(s);
@@ -65,11 +65,11 @@
       const mat = d.materiel.filter((m) => m.clubId === c.id);
       const aReparer = mat.filter((m) => ["reparer", "hs"].includes(m.etat));
       const seances = d.seances.filter((s) => s.clubId === c.id && s.date >= today).sort((x, y) => (x.date + (x.heure || "")).localeCompare(y.date + (y.heure || "")));
-      const seancesPassees = d.seances.filter((s) => s.clubId === c.id && s.date < today).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 6);
+      const seancesPassees = d.seances.filter((s) => s.clubId === c.id && s.date < today).sort((x, y) => (y.date || "").localeCompare(x.date || "")).slice(0, 6);
       const ids = new Set(archers.map((x) => x.a.id));
       const duClub = (co) => (co.clubIds || []).includes(c.id) || Object.keys(co.resultats || {}).some((id) => ids.has(id));
-      const concours = d.concours.filter((co) => (co.dateFin || co.date) >= today && duClub(co)).sort((x, y) => x.date.localeCompare(y.date));
-      const concoursPasses = d.concours.filter((co) => (co.dateFin || co.date) < today && duClub(co)).sort((x, y) => y.date.localeCompare(x.date)).slice(0, 6);
+      const concours = d.concours.filter((co) => (co.dateFin || co.date) >= today && duClub(co)).sort((x, y) => (x.date || "").localeCompare(y.date || ""));
+      const concoursPasses = d.concours.filter((co) => (co.dateFin || co.date) < today && duClub(co)).sort((x, y) => (y.date || "").localeCompare(x.date || "")).slice(0, 6);
       return {
         c, archers, inscriptions, mat, aReparer, seances, seancesPassees, concours, concoursPasses,
         alerte: {
@@ -213,11 +213,11 @@
     if ($("#scene").getBoundingClientRect().width > 900) ouvrirTableau();
   }
   const ouvrirTableau = () => ouvrir(SCENE === "capitale" ? "capitale" : "club:" + SCENE);
-  function majTitre() { const q = MODELE && sceneClub(MODELE); $("#lieu").textContent = q ? q.c.nom : "Capitale"; }
+  function majTitre() { const q = MODELE && sceneClub(MODELE), e = $("#lieu"); if (e) e.textContent = q ? q.c.nom || "Club sans nom" : "Capitale"; }
   function departs(m) {
     const nb = (q) => Object.values(q.alerte).filter((x) => x && x.niv !== "cyan").reduce((t, x) => t + x.n, 0);
     const ligne = (dest, pt, nom, n, rouge) => `<li><button class="ligne" data-part="${esc(dest)}"><span>${pt}<b>${nom}</b>${dest === SCENE ? `<small>tu es ici</small>` : ""}</span>${n ? `<i class="cpt ${rouge ? "niv-red" : ""}">${n}</i>` : ""}<b aria-hidden="true">${dest === SCENE ? "" : "🚆"}</b></button></li>`;
-    return `<ul>${ligne("capitale", "🏛️ ", "Capitale", m.rgpd.length, true)}${m.clubs.map((q) => ligne(q.c.id, `<span class="pt" style="background:${esc(hexOk(q.c.couleur) || "#3b82f6")}"></span>`, esc(q.c.nom), nb(q))).join("")}</ul>`;
+    return `<ul>${ligne("capitale", "🏛️ ", "Capitale", m.rgpd.length, true)}${m.clubs.map((q) => ligne(q.c.id, `<span class="pt" style="background:${esc(hexOk(q.c.couleur) || "#3b82f6")}"></span>`, esc(q.c.nom || "Club sans nom"), nb(q))).join("")}</ul>`;
   }
   const prof = (i, j, w, d) => i + w + j + d;
   const PAR_RANG = 7, ECART_I = 1.4, ECART_J = 1.9;
@@ -312,7 +312,8 @@
     sc.addEventListener("pointerup", fin); sc.addEventListener("pointercancel", fin);
     sc.addEventListener("click", (e) => { if (depl > 6) return; const b = e.target.closest("[data-bat]"); if (b) ouvrir(b.dataset.bat); else fermer(); });
     sc.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest?.("[data-bat]")) { e.preventDefault(); ouvrir(e.target.closest("[data-bat]").dataset.bat); } });
-    $("#z-plus").onclick = () => zoom(1 / 1.3); $("#z-moins").onclick = () => zoom(1.3); $("#z-centre").onclick = centrer;
+    const clic = (sel, f) => { const b = $(sel); if (b) b.onclick = f; };
+    clic("#z-plus", () => zoom(1 / 1.3)); clic("#z-moins", () => zoom(1.3)); clic("#z-centre", centrer);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermer(); });
   }
 
@@ -361,7 +362,7 @@
       h += `<div class="hbars">${VOLL.filter(([k]) => st[k]).map(([k, lib]) => `<div><span>${lib}</span><i><b style="width:${Math.round(st[k] / Math.max(...VOLL.map(([x]) => st[x])) * 100)}%"></b></i><em>${st[k]}</em></div>`).join("")}</div>`;
     }
     // ses scores en concours au fil du temps (sa propre courbe)
-    const pts = cos.slice().sort((u, v) => u.date.localeCompare(v.date)).map((c) => ({ c, t: resultat(c.resultats[aid]).total })).filter((x) => x.t != null);
+    const pts = cos.slice().sort((u, v) => (u.date || "").localeCompare(v.date || "")).map((c) => ({ c, t: resultat(c.resultats[aid]).total })).filter((x) => x.t != null);
     if (pts.length >= 2) {
       const W = 300, H = 90, mn = Math.min(...pts.map((x) => x.t)), mxs = Math.max(...pts.map((x) => x.t)), sx = (k) => 12 + k * (W - 24) / (pts.length - 1), sy = (v) => H - 14 - (mxs === mn ? .5 : (v - mn) / (mxs - mn)) * (H - 30);
       h += `<p class="legende-c">Ses scores en concours, du plus ancien au plus récent</p><svg class="courbe" viewBox="0 0 ${W} ${H}" role="img" aria-label="Ses scores en concours"><polyline points="${pts.map((x, k) => sx(k) + "," + sy(x.t)).join(" ")}" fill="none" stroke="#F59E0B" stroke-width="2"/>${pts.map((x, k) => `<circle cx="${sx(k)}" cy="${sy(x.t)}" r="3.5" fill="#F59E0B"><title>${esc((x.c.nom || "Concours") + " · " + x.t + " pts")}</title></circle><text x="${sx(k)}" y="${sy(x.t) - 7}" text-anchor="middle">${x.t}</text>`).join("")}</svg>`;
@@ -432,7 +433,7 @@
       const ent = m.d.entrees.filter((e) => e.archerId === a.id).sort((u, v) => (v.date || "").localeCompare(u.date || "") || v.t - u.t);
       const nouvIds = new Set(x.nouvL);
       const anciennes = ent.filter((e) => !nouvIds.has(e)).slice(0, 8);
-      const cosTous = m.d.concours.filter((c) => c.resultats && c.resultats[a.id] && typeof c.resultats[a.id] === "object").sort((u, v) => v.date.localeCompare(u.date)), cos = cosTous.slice(0, 10);
+      const cosTous = m.d.concours.filter((c) => c.resultats && c.resultats[a.id] && typeof c.resultats[a.id] === "object").sort((u, v) => (v.date || "").localeCompare(u.date || "")), cos = cosTous.slice(0, 10);
       const mat = m.d.materiel.filter((y) => y.archerId === a.id);
       let h = fiche([["Club", (a.clubIds || []).map((c) => m.d.clubs.find((y) => y.id === c)?.nom).filter(Boolean)], ["Âge", age(a.naissance)], ["Arc", a.arcs], ["Fédération", a.federations], ["Catégorie", a.categorie]]);
       h += titre2("📊 Sa saison en chiffres") + statsSaison(ent, cosTous, a.id);
@@ -529,13 +530,20 @@
     if (force) VUE = null;
     dessiner(); majTitre();
   }
+  // si quelque chose casse, on le dit à l'écran au lieu d'une page vide
+  let dejaSignale = false;
+  function signaler(msg) {
+    if (dejaSignale) return; dejaSignale = true; console.error(msg);
+    try { ecran(`<h2>⚠️ La ville n'a pas pu s'afficher</h2><p>Recharge la page. Si ça recommence, envoie ce message à Claude :</p><p style="font:12px monospace;color:#FCA5A5;word-break:break-word">${esc(String(msg?.message || msg)).slice(0, 300)}</p><button class="btn primary" onclick="location.reload()">Recharger</button>`); } catch (e) {}
+  }
+  addEventListener("error", (e) => signaler(e.error || e.message));
+  addEventListener("unhandledrejection", (e) => signaler(e.reason));
   window.addEventListener("DOMContentLoaded", () => {
     sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } });
     interactions();
-    $("#b-maj").onclick = () => demarrer();
-    $("#b-gare").onclick = () => ouvrir("gare");
-    $("#b-tableau").onclick = () => ouvrirTableau();
-    $("#b-carnet").onclick = () => { location.href = CARNET_URL; };
+    const clic = (sel, f) => { const b = $(sel); if (b) b.onclick = f; };
+    clic("#b-maj", () => demarrer()); clic("#b-gare", () => ouvrir("gare")); clic("#b-tableau", () => ouvrirTableau());
+    clic("#b-carnet", () => { location.href = CARNET_URL; });
     addEventListener("resize", () => MODELE && vue());
     document.addEventListener("visibilitychange", () => { if (!document.hidden && MODELE) demarrer(); });
     demarrer();
