@@ -1,11 +1,11 @@
-// La ville du carnet — V.0.5
+// La ville du carnet — V.0.6
 // Vue « ville » du carnet d'entraînement, en LECTURE SEULE : un quartier par club, des bâtiments qui s'allument
 // quand il y a quelque chose à faire. Un clic montre les données du carnet ici même (fiches, séances, concours, matériel).
 // Règles : aucun classement entre archers (ordre alphabétique, toutes les maisons ont la même taille),
 // aucune statistique de présence, rien n'est écrit dans la base.
 (() => {
   "use strict";
-  const VERSION = "0.5";
+  const VERSION = "0.6";
   const CARNET_URL = "../carnet-entraineur/";
   const CFG = window.CARNET_CONFIG || {};
   const $ = (s) => document.querySelector(s);
@@ -154,30 +154,70 @@
   const BLOC = 11, RUE = 2;
   let VUE = null, MODELE = null, ETIQ = [];
 
+  // Une seule ville à l'écran : la capitale OU un club. La gare permet d'aller de l'une à l'autre.
+  let SCENE = ls.get("scene", "capitale");
+  const sceneClub = (m) => (SCENE !== "capitale" ? m.clubs.find((x) => x.c.id === SCENE) : null);
   function plan(m) {
-    const n = m.clubs.length + 1, cols = Math.max(1, Math.ceil(Math.sqrt(n)));
-    const blocs = [{ type: "centre" }, ...m.clubs.map((q) => ({ type: "club", q }))];
-    const items = []; // [profondeur, svg]
-    ETIQ = [];
-    const pas = BLOC + RUE;
+    const items = []; ETIQ = [];
     let fond = "", textes = "";
-    // chaque quartier s'agrandit pour que chaque archer ait sa maison
-    blocs.forEach((b) => (b.prof = b.type === "centre" ? BLOC : profClub(b.q)));
-    const rows = Math.ceil(n / cols), hauteurs = [];
-    for (let r = 0; r < rows; r++) hauteurs.push(Math.max(...blocs.slice(r * cols, r * cols + cols).map((b) => b.prof)));
-    const debutRang = hauteurs.map((_, r) => hauteurs.slice(0, r).reduce((t, h) => t + h + RUE, 0));
-    const total = hauteurs.reduce((t, h) => t + h + RUE, 0);
-    fond += sol(-RUE, -RUE, cols * pas + RUE, total + RUE, "#161f3d"); // les rues
-    for (let r = 0; r <= rows; r++) { const jj = r < rows ? debutRang[r] : total; for (let k = 0; k <= cols * pas; k += 3) { const [x, y] = iso(k - 1, jj - 1); fond += `<circle cx="${x}" cy="${y}" r="1.8" fill="#FDE68A" opacity=".55"/>`; } }
-    blocs.forEach((b, idx) => {
-      const bi = (idx % cols) * pas, bj = debutRang[Math.floor(idx / cols)];
-      const r = b.type === "centre" ? blocCentre(bi, bj, m) : blocClub(bi, bj, b.q, b.prof);
-      fond += r.fond; items.push(...r.items); textes += r.texte;
-    });
+    const q = sceneClub(m); if (!q) SCENE = "capitale";
+    const P = q ? profClub(q) : BLOC, L = BLOC + 4.2; // largeur avec la voie ferrée
+    fond += sol(-RUE, -RUE, L + RUE * 2, P + RUE * 2, "#161f3d"); // les rues
+    for (let k = -RUE; k <= L + RUE; k += 3) [iso(k, -1), iso(k, P + 1)].forEach(([x, y]) => (fond += `<circle cx="${x}" cy="${y}" r="1.8" fill="#FDE68A" opacity=".55"/>`));
+    const r = q ? blocClub(0, 0, q, P) : blocCentre(0, 0, m);
+    fond += r.fond; items.push(...r.items); textes += r.texte;
+    const g = gare(BLOC + 0.7, P, q ? hexOk(q.c.couleur) || "#3b82f6" : "#94a3b8"); fond += g.fond; items.push(...g.items);
     items.sort((a, b) => a[0] - b[0]);
-    const all = [iso(-RUE, -RUE), iso(cols * pas, -RUE), iso(cols * pas, total), iso(-RUE, total)];
+    const all = [iso(-RUE, -RUE), iso(L + RUE, -RUE), iso(L + RUE, P + RUE), iso(-RUE, P + RUE)];
     const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
-    return { svg: fond + items.map((x) => x[1]).join("") + ETIQ.join("") + textes, box: { x: Math.min(...xs) - 230, y: Math.min(...ys) - 120, w: Math.max(...xs) - Math.min(...xs) + 460, h: Math.max(...ys) - Math.min(...ys) + 160 } };
+    return { svg: fond + items.map((x) => x[1]).join("") + ETIQ.join("") + textes + train(), box: { x: Math.min(...xs) - 200, y: Math.min(...ys) - 110, w: Math.max(...xs) - Math.min(...xs) + 230, h: Math.max(...ys) - Math.min(...ys) + 140 } };
+  }
+  // la gare et sa voie ferrée, sur le côté de la ville
+  const VOIE = () => BLOC + 3.4;
+  function gare(i, P, col) {
+    const v = VOIE(); let fond = "";
+    fond += sol(v - 0.55, -RUE - 30, 1.1, P + RUE * 2 + 60, "#2a2f45"); // ballast qui part au loin
+    const [a1, a2] = [iso(v - 0.3, -RUE - 30), iso(v - 0.3, P + RUE + 30)], [b1, b2] = [iso(v + 0.3, -RUE - 30), iso(v + 0.3, P + RUE + 30)];
+    for (let j = -RUE - 30; j < P + RUE + 30; j += 0.5) { const [p, q2] = [iso(v - 0.42, j), iso(v + 0.42, j)]; fond += `<line x1="${p[0]}" y1="${p[1]}" x2="${q2[0]}" y2="${q2[1]}" stroke="#4b5563" stroke-width="2"/>`; }
+    fond += `<line x1="${a1[0]}" y1="${a1[1]}" x2="${a2[0]}" y2="${a2[1]}" stroke="#cbd5e1" stroke-width="1.6"/><line x1="${b1[0]}" y1="${b1[1]}" x2="${b2[0]}" y2="${b2[1]}" stroke="#cbd5e1" stroke-width="1.6"/>`;
+    const j0 = P / 2 - 2;
+    fond += sol(i + 1.4, j0 - 0.5, 1.2, 5, "#475569"); // quai
+    const items = [[prof(i, j0, 1.6, 4), batiment({ i, j: j0, w: 1.6, d: 4, h: 24, col: "#78350f", al: null, label: "🚉 Gare", cle: "gare", toitH: 10, toitCol: col, fen: 2, aria: "Gare : partir vers la capitale ou un autre club" })]];
+    return { fond, items };
+  }
+  // le train, garé à quai ; il s'anime au départ et à l'arrivée
+  function train() {
+    const v = VOIE(), q = MODELE && sceneClub(MODELE), P = q ? profClub(q) : BLOC, j0 = P / 2 + 2.4; // garé juste après la gare, pour laisser voir son nom
+    let s = `<g id="train">`;
+    [2, 1, 0].forEach((k) => { const j = j0 + k * 1.35; s += boite(v - 0.4, j, 0.8, 1.2, 11, k === 0 ? "#dc2626" : "#e5e7eb", { allume: "amber", fen: 1 }); });
+    const [x, y] = iso(v, j0, 11); s += `<circle cx="${x}" cy="${y + 2}" r="2.5" fill="#FDE68A"/>`;
+    return s + "</g>";
+  }
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  function rouler(de, a, dur) { // déplace le train le long de la voie (en cases), de -> a
+    const t = $("#train"); if (!t) return Promise.resolve();
+    const [dx, dy] = [-TW / 2, TH / 2], t0 = performance.now();
+    return new Promise((ok) => { const pas = (n) => { const k = Math.min(1, (n - t0) / dur), e = de < a ? k * k : 1 - (1 - k) * (1 - k), d = de + (a - de) * e;
+      t.setAttribute("transform", `translate(${d * dx} ${d * dy})`); if (k < 1) requestAnimationFrame(pas); else ok(); }; requestAnimationFrame(pas); });
+  }
+  let enRoute = false;
+  async function voyager(dest) {
+    if (enRoute || !MODELE) return; fermer();
+    if (dest === SCENE) { ouvrirTableau(); return; }
+    enRoute = true;
+    const doux = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (doux) await rouler(0, 30, 900);
+    SCENE = dest; ls.set("scene", dest); VUE = null; dessiner(); majTitre();
+    if (doux) { $("#train")?.setAttribute("transform", `translate(${-30 * TW / 2} ${30 * TH / 2})`); await rouler(-30, 0, 900); }
+    enRoute = false;
+    if ($("#scene").getBoundingClientRect().width > 900) ouvrirTableau();
+  }
+  const ouvrirTableau = () => ouvrir(SCENE === "capitale" ? "capitale" : "club:" + SCENE);
+  function majTitre() { const q = MODELE && sceneClub(MODELE); $("#lieu").textContent = q ? q.c.nom : "Capitale"; }
+  function departs(m) {
+    const nb = (q) => Object.values(q.alerte).filter((x) => x && x.niv !== "cyan").reduce((t, x) => t + x.n, 0);
+    const ligne = (dest, pt, nom, n, rouge) => `<li><button class="ligne" data-part="${esc(dest)}"><span>${pt}<b>${nom}</b>${dest === SCENE ? `<small>tu es ici</small>` : ""}</span>${n ? `<i class="cpt ${rouge ? "niv-red" : ""}">${n}</i>` : ""}<b aria-hidden="true">${dest === SCENE ? "" : "🚆"}</b></button></li>`;
+    return `<ul>${ligne("capitale", "🏛️ ", "Capitale", m.rgpd.length, true)}${m.clubs.map((q) => ligne(q.c.id, `<span class="pt" style="background:${esc(hexOk(q.c.couleur) || "#3b82f6")}"></span>`, esc(q.c.nom), nb(q))).join("")}</ul>`;
   }
   const prof = (i, j, w, d) => i + w + j + d;
   const PAR_RANG = 7, ECART_I = 1.4, ECART_J = 1.9;
@@ -241,9 +281,12 @@
   }
   // sur téléphone, on part zoomé sur le centre de la ville (sinon tout est minuscule)
   function vueDepart(box) {
-    const r = $("#scene").getBoundingClientRect(); if (r.width >= 700) return { ...box };
-    const w = Math.min(box.w, 640), h = w * r.height / r.width;
-    return { x: box.x + (box.w - w) / 2, y: box.y + Math.max(0, (box.h - h) / 2), w, h };
+    // la ville entière, dans la partie de l'écran que le panneau ne cache pas
+    const r = $("#scene").getBoundingClientRect(), tel = r.width <= 640;
+    const zone = tel ? { w: r.width, h: r.height } : r.width > 900 ? { w: r.width - 410, h: r.height } : { w: r.width, h: r.height };
+    const bw = tel ? box.w * 0.6 : box.w, bh = box.h, sc = Math.max(bw / zone.w, bh / zone.h);
+    const cx = box.x + box.w / 2 + (tel ? 60 : 0), cy = box.y + box.h / 2;
+    return { x: cx - (zone.w / 2) * sc, y: cy - (r.height / 2) * sc, w: r.width * sc, h: r.height * sc };
   }
   const vue = () => $("#scene svg")?.setAttribute("viewBox", `${VUE.x} ${VUE.y} ${VUE.w} ${VUE.h}`);
   function zoom(f, cx, cy) {
@@ -338,9 +381,9 @@
   function ouvrir(cle, empiler) {
     if (!cle) return;
     const [type, cid, id] = cle.split(":"), m = MODELE, q = m.clubs.find((x) => x.c.id === cid), nom = q ? esc(q.c.nom) : "";
-    if (type === "quartier") { if (q) { allerA(cid); ouvrir("club:" + cid); } return; }
-    if (type === "capitale" && !empiler) allerA("capitale");
-    if (type === "club" && q && !empiler) allerA(cid);
+    if (type === "quartier") { ouvrirTableau(); return; }
+    if (type === "voyage") { voyager(cid); return; }
+    if (type === "gare") { PILE = [cle]; panneau("🚉 Gare", "Départs : choisis où aller", departs(m)); $("#panneau").querySelectorAll("[data-part]").forEach((b) => (b.onclick = () => voyager(b.dataset.part))); return; }
     PILE = empiler ? [...PILE, cle] : [cle];
     const archerDe = (aid) => m.archersTous.find((a) => a.id === aid);
     if (type === "qg" || type === "capitale") return panneau("🏛️ Ta capitale", "Tout ton carnet en un coup d'œil", capitale(m));
@@ -429,16 +472,8 @@
     const toutAFaire = m.clubs.flatMap((q) => aFaire(q).map((x) => x.replace("<span>", `<span><em class="club" style="color:${esc(hexOk(q.c.couleur) || "#93c5fd")}">${esc(q.c.nom)}</em>`)));
     if (m.rgpd.length) toutAFaire.unshift(li("🔒 " + pluriel(m.rgpd.length, "demande") + " de suppression de données", "à traiter sous 30 jours", "rgpd"));
     h += titre2("À faire partout") + liste(toutAFaire, "Rien à faire. 👍");
-    h += titre2("Tes clubs") + liste(m.clubs.map((q) => li(`<span class="pt" style="background:${esc(hexOk(q.c.couleur) || "#3b82f6")}"></span>${esc(q.c.nom)}`, [pluriel(q.archers.length, "archer"), q.seances[0] ? "prochaine séance " + fmtDate(q.seances[0].date) : "", q.concours[0] ? "prochain concours " + fmtDate(q.concours[0].date) : ""].filter(Boolean).join(" · "), "club:" + q.c.id)), "");
+    h += titre2("Tes clubs") + liste(m.clubs.map((q) => li(`<span class="pt" style="background:${esc(hexOk(q.c.couleur) || "#3b82f6")}"></span>${esc(q.c.nom)}`, [pluriel(q.archers.length, "archer"), q.seances[0] ? "prochaine séance " + fmtDate(q.seances[0].date) : "", q.concours[0] ? "prochain concours " + fmtDate(q.concours[0].date) : ""].filter(Boolean).join(" · "), "voyage:" + q.c.id)), "");
     return h;
-  }
-  // « Mon espace » : accès direct à la capitale et à chaque club
-  function monEspace() {
-    const e = $("#espace"), m = MODELE; if (!m) return;
-    const nb = (q) => Object.values(q.alerte).filter((x) => x && x.niv !== "cyan").reduce((t, x) => t + x.n, 0);
-    e.innerHTML = `<div class="e-tete">Mon espace</div><button class="e-ligne" data-ouvre="capitale"><span>🏛️</span><b>Capitale</b>${m.rgpd.length ? `<i class="niv-red">${m.rgpd.length}</i>` : ""}</button>
-      ${m.clubs.map((q) => `<button class="e-ligne" data-ouvre="club:${esc(q.c.id)}"><span class="pt" style="background:${esc(hexOk(q.c.couleur) || "#3b82f6")}"></span><b>${esc(q.c.nom)}</b>${nb(q) ? `<i>${nb(q)}</i>` : ""}</button>`).join("")}`;
-    e.querySelectorAll("[data-ouvre]").forEach((b) => (b.onclick = () => { e.classList.remove("on"); ouvrir(b.dataset.ouvre); }));
   }
   // zoom en douceur sur un quartier
   function allerA(cid) {
@@ -492,14 +527,14 @@
     MODELE = calcul(d);
     if (!/hors connexion/.test($("#etat").textContent)) $("#etat").textContent = `${MODELE.clubs.length} club${MODELE.clubs.length > 1 ? "s" : ""} · à jour à ${new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} · V.${VERSION}`;
     if (force) VUE = null;
-    dessiner(); monEspace();
+    dessiner(); majTitre();
   }
   window.addEventListener("DOMContentLoaded", () => {
     sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } });
     interactions();
     $("#b-maj").onclick = () => demarrer();
-    $("#b-espace").onclick = (ev) => { ev.stopPropagation(); $("#espace").classList.toggle("on"); };
-    document.addEventListener("click", (ev) => { if (!ev.target.closest("#espace, #b-espace")) $("#espace").classList.remove("on"); });
+    $("#b-gare").onclick = () => ouvrir("gare");
+    $("#b-tableau").onclick = () => ouvrirTableau();
     $("#b-carnet").onclick = () => { location.href = CARNET_URL; };
     addEventListener("resize", () => MODELE && vue());
     document.addEventListener("visibilitychange", () => { if (!document.hidden && MODELE) demarrer(); });

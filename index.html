@@ -66,7 +66,7 @@ header .grow { flex: 1; }
 #panneau .fermer { position: absolute; right: 10px; top: 10px; border: 0; background: transparent; font-size: 1.3rem; cursor: pointer; color: var(--muted); }
 @media (max-width: 640px) {
   #panneau { left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 62%; border-radius: 18px 18px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
-  header .m, .long { display: none; }
+  header .m, .long, header h1 .court { display: none !important; }
   .court { display: inline !important; }
   .legende { display: none; }
 }
@@ -93,6 +93,10 @@ header .grow { flex: 1; }
 .legende-c { margin: 10px 0 2px; font-size: .75rem; color: var(--muted); }
 .courbe { width: 100%; height: auto; margin: 6px 0; background: var(--bg2); border-radius: 10px; }
 .courbe text { font: 600 9px var(--font); fill: var(--ink); }
+/* gare */
+.btn.lieu b { font-weight: 700; } .btn.lieu { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cpt { font-style: normal; font-weight: 800; font-size: .8rem; background: var(--amber); color: #111; border-radius: 999px; padding: 1px 8px; }
+.cpt.niv-red { background: var(--red); color: #fff; }
 /* Mon espace */
 #espace { position: absolute; z-index: 5; left: 16px; top: 64px; width: min(300px, calc(100% - 32px)); max-height: calc(100% - 80px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 60px #0008; padding: 8px; display: none; }
 #espace.on { display: block; }
@@ -127,8 +131,8 @@ header .grow { flex: 1; }
 <body>
 <div id="app">
   <header>
-    <button class="btn" id="b-espace" aria-haspopup="true" aria-controls="espace">☰ <span class="long">Mon espace</span></button>
-    <h1><img class="logo" src="icon-64.png" alt=""> <span class="long">La ville du carnet</span><span class="court">Ville</span></h1><span class="m" id="etat"></span>
+    <button class="btn" id="b-gare">🚉 <span class="long">Gare</span></button>
+    <h1><img class="logo" src="icon-64.png" alt=""> <span class="long">La ville du carnet</span><span class="court">Ville</span></h1><button class="btn lieu" id="b-tableau" title="Tout voir sur cette ville">📍 <b id="lieu">Capitale</b></button><span class="m" id="etat"></span>
     <span class="grow"></span>
     <button class="btn" id="b-maj" title="Recharger les données">↻</button>
     <button class="btn" id="b-carnet"><span class="long">Ouvrir le carnet</span><span class="court">Carnet</span></button>
@@ -136,7 +140,6 @@ header .grow { flex: 1; }
   <div id="scene" aria-label="Ville de tes clubs. Choisis un bâtiment pour voir le détail."><div class="stars"></div></div>
   <div class="legende" aria-hidden="true"><span><i style="background:var(--red)"></i>urgent</span><span><i style="background:var(--amber)"></i>à regarder</span><span><i style="background:var(--cyan)"></i>bientôt</span><span>Les bâtiments éteints : rien à faire</span></div>
   <div class="zoom"><button id="z-plus" aria-label="Zoomer">+</button><button id="z-moins" aria-label="Dézoomer">−</button><button id="z-centre" aria-label="Recentrer">⌖</button></div>
-  <nav id="espace" aria-label="Mon espace"></nav>
   <section id="panneau" role="dialog" aria-modal="false" aria-labelledby="p-titre"></section>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
