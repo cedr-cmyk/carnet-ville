@@ -67,6 +67,8 @@ header .grow { flex: 1; }
 @media (max-width: 640px) {
   #panneau { left: 0; right: 0; top: auto; bottom: 0; width: 100%; max-height: 62%; border-radius: 18px 18px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
   header .m, .long, header h1 .court { display: none !important; }
+  header { gap: 6px; padding-left: 10px; padding-right: 10px; } header .btn { padding: 6px 10px; }
+  .dest select { max-width: 52vw; }
   .court { display: inline !important; }
   .legende { display: none; }
 }
@@ -93,6 +95,19 @@ header .grow { flex: 1; }
 .legende-c { margin: 10px 0 2px; font-size: .75rem; color: var(--muted); }
 .courbe { width: 100%; height: auto; margin: 6px 0; background: var(--bg2); border-radius: 10px; }
 .courbe text { font: 600 9px var(--font); fill: var(--ink); }
+/* liste déroulante des villes */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.dest select { font: inherit; font-weight: 700; color: var(--ink); background: var(--bg2); border: 1px solid var(--line); border-radius: 999px; padding: 6px 30px 6px 12px; max-width: 46vw; cursor: pointer; appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 16px) 55%, calc(100% - 11px) 55%; background-size: 5px 5px; background-repeat: no-repeat; }
+.dest select option { background: var(--panel); color: var(--ink); }
+/* sections dépliables du panneau */
+#panneau details.sec { margin-top: 10px; border-top: 1px solid var(--line); }
+#panneau details.sec > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 10px 2px 4px; }
+#panneau details.sec > summary::-webkit-details-marker { display: none; }
+#panneau details.sec > summary .t2 { margin: 0; flex: 1; }
+#panneau details.sec > summary .nb { font-size: .75rem; color: var(--muted); }
+#panneau details.sec > summary::after { content: "▾"; color: var(--muted); transition: transform .2s; }
+#panneau details.sec:not([open]) > summary::after { transform: rotate(-90deg); }
 /* gare */
 .btn.lieu b { font-weight: 700; } .btn.lieu { max-width: 46vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cpt { font-style: normal; font-weight: 800; font-size: .8rem; background: var(--amber); color: #111; border-radius: 999px; padding: 1px 8px; }
@@ -131,11 +146,10 @@ header .grow { flex: 1; }
 <body>
 <div id="app">
   <header>
-    <button class="btn" id="b-gare">🚉 <span class="long">Gare</span></button>
-    <h1><img class="logo" src="icon-64.png" alt=""> <span class="long">La ville du carnet</span><span class="court">Ville</span></h1><button class="btn lieu" id="b-tableau" title="Tout voir sur cette ville">📍 <b id="lieu">Capitale</b></button><span class="m" id="etat"></span>
+    <h1><img class="logo" src="icon-64.png" alt=""> <span class="long">La ville du carnet</span><span class="court">Ville</span></h1><label class="dest"><span class="sr">Aller à</span><select id="destination" aria-label="Aller à (en train)"><option value="capitale">🏛️ Capitale</option></select></label><button class="btn" id="b-tableau" title="Tout voir sur cette ville">📋 <span class="long">Tout voir</span></button><span class="m" id="etat"></span>
     <span class="grow"></span>
     <button class="btn" id="b-maj" title="Recharger les données">↻</button>
-    <button class="btn" id="b-carnet"><span class="long">Ouvrir le carnet</span><span class="court">Carnet</span></button>
+    <button class="btn" id="b-carnet"><span class="long">Ouvrir le carnet</span><span class="court" title="Ouvrir le carnet">📓</span></button>
   </header>
   <div id="scene" aria-label="Ville de tes clubs. Choisis un bâtiment pour voir le détail."><div class="stars"></div></div>
   <div class="legende" aria-hidden="true"><span><i style="background:var(--red)"></i>urgent</span><span><i style="background:var(--amber)"></i>à regarder</span><span><i style="background:var(--cyan)"></i>bientôt</span><span>Les bâtiments éteints : rien à faire</span></div>
@@ -144,6 +158,6 @@ header .grow { flex: 1; }
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
-<script src="ville.js?v=0.6.1"></script>
+<script src="ville.js?v=0.7"></script>
 </body>
 </html>

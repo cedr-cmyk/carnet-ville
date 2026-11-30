@@ -1,11 +1,11 @@
-// La ville du carnet — V.0.6.1
+// La ville du carnet — V.0.7
 // Vue « ville » du carnet d'entraînement, en LECTURE SEULE : un quartier par club, des bâtiments qui s'allument
 // quand il y a quelque chose à faire. Un clic montre les données du carnet ici même (fiches, séances, concours, matériel).
 // Règles : aucun classement entre archers (ordre alphabétique, toutes les maisons ont la même taille),
 // aucune statistique de présence, rien n'est écrit dans la base.
 (() => {
   "use strict";
-  const VERSION = "0.6.1";
+  const VERSION = "0.7";
   const CARNET_URL = "../carnet-entraineur/";
   const CFG = window.CARNET_CONFIG || {};
   const $ = (s) => document.querySelector(s);
@@ -213,7 +213,13 @@
     if ($("#scene").getBoundingClientRect().width > 900) ouvrirTableau();
   }
   const ouvrirTableau = () => ouvrir(SCENE === "capitale" ? "capitale" : "club:" + SCENE);
-  function majTitre() { const q = MODELE && sceneClub(MODELE), e = $("#lieu"); if (e) e.textContent = q ? q.c.nom || "Club sans nom" : "Capitale"; }
+  function majTitre() {
+    const q = MODELE && sceneClub(MODELE), e = $("#lieu"); if (e) e.textContent = q ? q.c.nom || "Club sans nom" : "Capitale";
+    const sel = $("#destination"); if (!sel || !MODELE) return;
+    const nb = (x) => Object.values(x.alerte).filter((y) => y && y.niv !== "cyan").reduce((t, y) => t + y.n, 0);
+    sel.innerHTML = `<option value="capitale">🏛️ Capitale${MODELE.rgpd.length ? " (" + MODELE.rgpd.length + ")" : ""}</option>` + MODELE.clubs.map((x) => `<option value="${esc(x.c.id)}">🚆 ${esc(x.c.nom || "Club sans nom")}${nb(x) ? " (" + nb(x) + ")" : ""}</option>`).join("");
+    sel.value = SCENE;
+  }
   function departs(m) {
     const nb = (q) => Object.values(q.alerte).filter((x) => x && x.niv !== "cyan").reduce((t, x) => t + x.n, 0);
     const ligne = (dest, pt, nom, n, rouge) => `<li><button class="ligne" data-part="${esc(dest)}"><span>${pt}<b>${nom}</b>${dest === SCENE ? `<small>tu es ici</small>` : ""}</span>${n ? `<i class="cpt ${rouge ? "niv-red" : ""}">${n}</i>` : ""}<b aria-hidden="true">${dest === SCENE ? "" : "🚆"}</b></button></li>`;
@@ -370,9 +376,22 @@
     return h;
   }
 
+  // chaque section du panneau devient une liste déroulante : la première (souvent « À faire ») reste ouverte
+  const OUVERTES = new Set(["À faire", "À faire partout", "🔔 Nouveau depuis ta dernière visite", "🙋 Demandes"]);
+  function deroulants(p) {
+    const titres = [...p.querySelectorAll(":scope > h3.t2")]; if (titres.length < 2) return;
+    titres.forEach((h, k) => {
+      const d = document.createElement("details"); d.className = "sec";
+      const sum = document.createElement("summary"); h.before(d); sum.append(h); d.append(sum);
+      let n = d.nextSibling; while (n && !(n.nodeType === 1 && n.matches("h3.t2"))) { const suiv = n.nextSibling; d.append(n); n = suiv; }
+      const nb = d.querySelectorAll(":scope > ul > li").length; if (nb) sum.insertAdjacentHTML("beforeend", `<span class="nb">${nb}</span>`);
+      const t = h.textContent.trim(); if (k === 0 || OUVERTES.has(t) || /^Sa saison/.test(t.replace(/^\W+/, ""))) d.open = true;
+    });
+  }
   function panneau(titre, sous, corps) {
     const p = $("#panneau");
     p.innerHTML = `<div class="ptete">${PILE.length > 1 ? `<button class="btn retour" aria-label="Retour">‹ Retour</button>` : ""}<button class="fermer" aria-label="Fermer">×</button></div><h2 id="p-titre">${titre}</h2><div class="sous">${sous}</div>${corps}`;
+    deroulants(p);
     p.classList.add("on"); p.scrollTop = 0;
     p.querySelector(".fermer").onclick = fermer;
     p.querySelector(".retour")?.addEventListener("click", () => { PILE.pop(); const c = PILE.pop(); ouvrir(c); });
@@ -544,6 +563,7 @@
     const clic = (sel, f) => { const b = $(sel); if (b) b.onclick = f; };
     clic("#b-maj", () => demarrer()); clic("#b-gare", () => ouvrir("gare")); clic("#b-tableau", () => ouvrirTableau());
     clic("#b-carnet", () => { location.href = CARNET_URL; });
+    const sel = $("#destination"); if (sel) sel.onchange = () => { const v = sel.value; sel.blur(); voyager(v); };
     addEventListener("resize", () => MODELE && vue());
     document.addEventListener("visibilitychange", () => { if (!document.hidden && MODELE) demarrer(); });
     demarrer();
