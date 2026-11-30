@@ -1,11 +1,11 @@
-// La ville du carnet — V.0.4
+// La ville du carnet — V.0.5
 // Vue « ville » du carnet d'entraînement, en LECTURE SEULE : un quartier par club, des bâtiments qui s'allument
 // quand il y a quelque chose à faire. Un clic montre les données du carnet ici même (fiches, séances, concours, matériel).
 // Règles : aucun classement entre archers (ordre alphabétique, toutes les maisons ont la même taille),
 // aucune statistique de présence, rien n'est écrit dans la base.
 (() => {
   "use strict";
-  const VERSION = "0.4";
+  const VERSION = "0.5";
   const CARNET_URL = "../carnet-entraineur/";
   const CFG = window.CARNET_CONFIG || {};
   const $ = (s) => document.querySelector(s);
@@ -18,7 +18,7 @@
   const ls = { get(k, d) { try { const v = localStorage.getItem("ville:" + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("ville:" + k, JSON.stringify(v)); } catch (e) { /* plein ou bloqué */ } } };
 
   // ---------------------------------------------------------------- Données
-  const COLS = ["clubs", "archers", "seances", "concours", "materiel", "inscriptions", "rgpd", "retours", "parametres"];
+  const COLS = ["clubs", "archers", "seances", "concours", "materiel", "inscriptions", "rgpd", "retours", "parametres", "documents", "dossiers", "fiches"];
   let sb = null, D = null;
 
   async function charger() {
@@ -185,7 +185,7 @@
 
   function blocCentre(bi, bj, m) {
     const items = [];
-    let fond = sol(bi, bj, BLOC, BLOC, "#1d2748", "#4b5a8f");
+    let fond = `<g data-bat="capitale" data-quartier="capitale">${sol(bi, bj, BLOC, BLOC, "#1d2748", "#4b5a8f")}</g>`;
     fond += sol(bi + 3.5, bj + 3.5, 4, 4, "#22305c"); // place
     const [fx, fy] = iso(bi + 5.5, bj + 5.5); fond += `<ellipse cx="${fx}" cy="${fy}" rx="26" ry="13" fill="#1e3a8a" stroke="#60a5fa" stroke-width="1.5"/><ellipse cx="${fx}" cy="${fy - 3}" rx="8" ry="4" fill="#93c5fd" opacity=".8"/>`;
     const B = (o) => items.push([prof(o.i, o.j, o.w, o.d), batiment(o)]);
@@ -194,7 +194,7 @@
     B({ i: bi + 7.2, j: bj + 1, w: 2.8, d: 2.2, h: 36, col: "#7f1d1d", al: rg, label: "Bureau RGPD", cle: "rgpd", aria: "Bureau RGPD : demandes de suppression de données" });
     B({ i: bi + 1, j: bj + 7.3, w: 3, d: 2.4, h: 30, col: "#3f3a6b", al: null, label: "Bibliothèque", cle: "docs", toitH: 14, toitCol: "#6d28d9", aria: "Bibliothèque : documents et exercices" });
     if (m.partenaires) B({ i: bi + 7.2, j: bj + 7.3, w: 2.6, d: 2.4, h: 28, col: "#365314", al: m.retours.length ? { n: m.retours.length, niv: "amber" } : null, label: "★ Partenaires", cle: "partenaires", aria: "Partenaires : retours des testeurs" });
-    const [tx, ty] = iso(bi, bj + BLOC); const texte = `<text class="quartier" x="${tx - 8}" y="${ty + 22}" text-anchor="end">Centre-ville</text>`;
+    const [tx, ty] = iso(bi, bj + BLOC); const texte = `<g class="bat" tabindex="0" role="button" data-bat="capitale" aria-label="Ta capitale : tout voir"><text class="quartier" x="${tx - 8}" y="${ty + 22}" text-anchor="end" style="pointer-events:auto;cursor:pointer">🏛️ Capitale</text></g>`;
     return { fond, items, texte };
   }
   function antenne(i, j, h) { const [x, y] = iso(i, j, h); return `<line x1="${x}" y1="${y}" x2="${x}" y2="${y - 26}" stroke="#94a3b8" stroke-width="2"/><circle class="halo" cx="${x}" cy="${y - 28}" r="3.5" fill="#EF4444"/>`; }
@@ -338,12 +338,21 @@
   function ouvrir(cle, empiler) {
     if (!cle) return;
     const [type, cid, id] = cle.split(":"), m = MODELE, q = m.clubs.find((x) => x.c.id === cid), nom = q ? esc(q.c.nom) : "";
-    if (type === "quartier") { if (q) allerA(cid); return; }
+    if (type === "quartier") { if (q) { allerA(cid); ouvrir("club:" + cid); } return; }
+    if (type === "capitale" && !empiler) allerA("capitale");
+    if (type === "club" && q && !empiler) allerA(cid);
     PILE = empiler ? [...PILE, cle] : [cle];
     const archerDe = (aid) => m.archersTous.find((a) => a.id === aid);
-    if (type === "qg") { const n = m.clubs.reduce((t, x) => t + x.archers.length, 0);
-      return panneau("🏢 Ton QG", "Ta ville en un coup d'œil", liste(m.clubs.map((x) => li(esc(x.c.nom), [pluriel(x.archers.length, "archer"), x.seances.length ? pluriel(x.seances.length, "séance") + " à venir" : "", x.aReparer.length ? x.aReparer.length + " à réparer" : ""].filter(Boolean).join(" · "), "archers:" + x.c.id)), "") + `<p class="vide">${pluriel(m.clubs.length, "club")} · ${pluriel(n, "archer")} en activité. Les réglages se font dans le carnet.</p>`); }
-    if (type === "docs") return panneau("📚 Bibliothèque", "Documents, fiches et exercices", `<p class="vide">Les documents restent rangés dans le carnet (onglet Documents).</p>`);
+    if (type === "qg" || type === "capitale") return panneau("🏛️ Ta capitale", "Tout ton carnet en un coup d'œil", capitale(m));
+    if (type === "docs") { const docs = (m.d.documents || []).slice().sort((u, v) => (u.titre || "").localeCompare(v.titre || "", "fr")), dos = m.d.dossiers || [];
+      const parDos = {}; docs.forEach((x) => (parDos[x.dossierId || ""] ||= []).push(x));
+      const fiches = (m.d.fiches || []).slice().sort((u, v) => (u.nom || u.titre || "").localeCompare(v.nom || v.titre || "", "fr"));
+      return panneau("📚 Bibliothèque", `${pluriel(docs.length, "document")} · ${pluriel(fiches.length, "fiche")} d'exercices`,
+        Object.entries(parDos).sort(([u], [v]) => (!u) - (!v) || (dos.find((x) => x.id === u)?.nom || "").localeCompare(dos.find((x) => x.id === v)?.nom || "", "fr")).map(([did, l]) =>
+          titre2(esc(dos.find((x) => x.id === did)?.nom || "Sans dossier")) + liste(l.map((x) => li(esc(x.titre || x.nom || "Document"), esc(partage(x, m)))), "")).join("")
+        + (fiches.length ? titre2("Fiches d'exercices") + liste(fiches.map((x) => li(esc(x.nom || x.titre || "Fiche"), esc(x.theme || x.type || ""))), "") : "")
+        + (!docs.length && !fiches.length ? `<p class="vide">Aucun document pour l'instant.</p>` : "")); }
+    if (type === "club" && q) return panneau(`<span class="pt" style="background:${esc(hexOk(q.c.couleur) || "#3b82f6")}"></span>${nom}`, "Tout le club en un coup d'œil", tableauClub(q, m));
     if (type === "rgpd") return panneau("🔒 Bureau RGPD", m.rgpd.length ? `${pluriel(m.rgpd.length, "demande")} de suppression à traiter sous 30 jours` : "Aucune demande en cours",
       liste(m.rgpd.map(({ x, a }) => li(esc(a ? fullName(a) : "Archer déjà supprimé"), `demandée le ${dTs(x.createdAt)} · à faire avant le ${dTs((x.createdAt || 0) + 30 * 864e5)}${x.message ? " · « " + esc(x.message) + " »" : ""}`)), "Rien à faire.") + (m.rgpd.length ? `<p class="vide">La suppression se fait dans le carnet (Accueil).</p>` : ""));
     if (type === "partenaires") return panneau("★ Partenaires", m.retours.length ? pluriel(m.retours.length, "nouveau retour").replace("nouveaus", "nouveaux") : "Pas de nouveau retour",
@@ -392,12 +401,55 @@
       return panneau("🏠 " + esc(fullName(a)), "La maison de " + esc(a.prenom || fullName(a)), h);
     }
   }
+  const partage = (x, m) => { const c = x.partageClubs || []; if (c.includes("*")) return "partagé avec tous les clubs"; const n = c.map((id) => m.d.clubs.find((y) => y.id === id)?.nom).filter(Boolean); return n.length ? "partagé avec " + n.join(", ") : (x.partageArchers || []).length ? `partagé avec ${pluriel(x.partageArchers.length, "archer")}` : "non partagé"; };
+  const tuiles = (l) => `<div class="chiffres">${l.map(([v, lib, voir, niv]) => `<${voir ? `button data-voir="${esc(voir)}"` : "div"} class="${niv ? "niv-" + niv : ""}"><b>${v}</b><span>${lib}</span></${voir ? "button" : "div"}>`).join("")}</div>`;
+  const aFaire = (q) => { const l = [];
+    if (q.inscriptions.length) l.push(li("📝 " + pluriel(q.inscriptions.length, "inscription") + " à valider", "", "inscriptions:" + q.c.id));
+    q.archers.filter((x) => x.nouv).forEach((x) => l.push(li("🔔 " + esc(fullName(x.a)), pluriel(x.nouv, "séance") + " notée" + (x.nouv > 1 ? "s" : "") + " pas encore regardée" + (x.nouv > 1 ? "s" : ""), "archer:" + q.c.id + ":" + x.a.id)));
+    q.archers.filter((x) => x.demandes.length).forEach((x) => l.push(li("🙋 " + esc(fullName(x.a)), "demande d'accès", "archer:" + q.c.id + ":" + x.a.id)));
+    q.aReparer.forEach((x) => l.push(li("🔧 " + esc(matNom(x)), ETAT[x.etat] || "à réparer", "mat:" + q.c.id + ":" + x.id)));
+    return l; };
+  function tableauClub(q, m) {
+    const cid = q.c.id, deb = debutSaison(), ids = new Set(q.archers.map((x) => x.a.id));
+    const flSaison = m.d.entrees.filter((e) => ids.has(e.archerId) && e.date >= deb).reduce((t, e) => t + e.vol, 0);
+    const seSaison = m.d.seances.filter((x) => x.clubId === cid && x.date >= deb && x.date < todayISO()).length;
+    const prets = q.mat.filter((x) => x.archerId || x.pretA).length, af = aFaire(q);
+    let h = tuiles([[q.archers.length, "archers", "archers:" + cid], [q.seances.length, "séances à venir", "seances:" + cid, q.alerte.seances && "cyan"], [q.concours.length, "concours à venir", "concours:" + cid, q.alerte.concours && "cyan"],
+      [q.aReparer.length, "à réparer", "materiel:" + cid, q.aReparer.length && "red"], [prets, "prêts en cours", "materiel:" + cid], [q.inscriptions.length, "inscriptions", "inscriptions:" + cid, q.inscriptions.length && "amber"], [seSaison, "séances faites cette saison"], [flSaison, "flèches notées cette saison"]]);
+    h += titre2("À faire") + liste(af, "Rien à faire pour ce club. 👍");
+    h += titre2("Prochaines séances") + liste(q.seances.slice(0, 4).map((x) => li(esc(fmtDate(x.date)) + (x.heure ? " · " + esc(x.heure) : ""), esc(x.theme || x.titre || x.lieu || ""), "seance:" + cid + ":" + x.id)), "Aucune séance prévue.");
+    h += titre2("Concours") + liste([...q.concours.slice(0, 3).map((c) => li(esc(c.nom || c.lieu || "Concours"), esc(fmtDate(c.date) + " · à venir"), "co:" + cid + ":" + c.id)), ...q.concoursPasses.slice(0, 3).map((c) => li(esc(c.nom || c.lieu || "Concours"), esc(fmtDate(c.date) + " · résultats"), "co:" + cid + ":" + c.id))], "Aucun concours.");
+    h += titre2("Archers (ordre alphabétique)") + liste(q.archers.map((x) => li(esc(fullName(x.a)), quoiDeNeuf(x) || esc([(x.a.arcs || []).join(", "), age(x.a.naissance)].filter(Boolean).join(" · ")), "archer:" + cid + ":" + x.a.id)), "Pas encore d'archer.");
+    return h;
+  }
+  function capitale(m) {
+    const n = m.clubs.reduce((t, x) => t + x.archers.length, 0), insc = m.clubs.reduce((t, x) => t + x.inscriptions.length, 0), rep = m.clubs.reduce((t, x) => t + x.aReparer.length, 0);
+    const nouv = m.clubs.reduce((t, x) => t + x.archers.filter((y) => y.nouv || y.demandes.length).length, 0);
+    let h = tuiles([[m.clubs.length, "clubs"], [n, "archers"], [nouv, "archers à regarder", null, nouv && "amber"], [insc, "inscriptions", null, insc && "amber"], [rep, "à réparer", null, rep && "red"], [m.rgpd.length, "demandes RGPD", "rgpd", m.rgpd.length && "red"], [(m.d.documents || []).length, "documents", "docs"]].concat(m.partenaires ? [[m.retours.length, "retours partenaires", "partenaires", m.retours.length && "amber"]] : []));
+    const toutAFaire = m.clubs.flatMap((q) => aFaire(q).map((x) => x.replace("<span>", `<span><em class="club" style="color:${esc(hexOk(q.c.couleur) || "#93c5fd")}">${esc(q.c.nom)}</em>`)));
+    if (m.rgpd.length) toutAFaire.unshift(li("🔒 " + pluriel(m.rgpd.length, "demande") + " de suppression de données", "à traiter sous 30 jours", "rgpd"));
+    h += titre2("À faire partout") + liste(toutAFaire, "Rien à faire. 👍");
+    h += titre2("Tes clubs") + liste(m.clubs.map((q) => li(`<span class="pt" style="background:${esc(hexOk(q.c.couleur) || "#3b82f6")}"></span>${esc(q.c.nom)}`, [pluriel(q.archers.length, "archer"), q.seances[0] ? "prochaine séance " + fmtDate(q.seances[0].date) : "", q.concours[0] ? "prochain concours " + fmtDate(q.concours[0].date) : ""].filter(Boolean).join(" · "), "club:" + q.c.id)), "");
+    return h;
+  }
+  // « Mon espace » : accès direct à la capitale et à chaque club
+  function monEspace() {
+    const e = $("#espace"), m = MODELE; if (!m) return;
+    const nb = (q) => Object.values(q.alerte).filter((x) => x && x.niv !== "cyan").reduce((t, x) => t + x.n, 0);
+    e.innerHTML = `<div class="e-tete">Mon espace</div><button class="e-ligne" data-ouvre="capitale"><span>🏛️</span><b>Capitale</b>${m.rgpd.length ? `<i class="niv-red">${m.rgpd.length}</i>` : ""}</button>
+      ${m.clubs.map((q) => `<button class="e-ligne" data-ouvre="club:${esc(q.c.id)}"><span class="pt" style="background:${esc(hexOk(q.c.couleur) || "#3b82f6")}"></span><b>${esc(q.c.nom)}</b>${nb(q) ? `<i>${nb(q)}</i>` : ""}</button>`).join("")}`;
+    e.querySelectorAll("[data-ouvre]").forEach((b) => (b.onclick = () => { e.classList.remove("on"); ouvrir(b.dataset.ouvre); }));
+  }
   // zoom en douceur sur un quartier
   function allerA(cid) {
     const g = document.querySelector(`[data-quartier="${CSS.escape(cid)}"]`); if (!g) return;
-    const bb = g.getBBox(), r = $("#scene").getBoundingClientRect(), marge = 40;
-    let w = bb.width + marge * 2, h = bb.height + marge * 2; if (w / h < r.width / r.height) w = h * r.width / r.height; else h = w * r.height / r.width;
-    animerVers({ x: bb.x + bb.width / 2 - w / 2, y: bb.y + bb.height / 2 - h / 2, w, h });
+    // on cadre le quartier dans la partie de l'écran que le panneau ne cache pas
+    const bb = g.getBBox(), r = $("#scene").getBoundingClientRect(), tel = r.width <= 640, marge = 30;
+    const zone = tel ? { x: 0, y: 0, w: r.width, h: r.height * 0.38 } : { x: 0, y: 0, w: Math.max(300, r.width - 410), h: r.height };
+    const haut = bb.height + 90; // place pour les toits et les pastilles
+    const sc = Math.max((bb.width + marge * 2) / zone.w, (haut + marge * 2) / zone.h);
+    const cx = bb.x + bb.width / 2, cy = bb.y + bb.height / 2 - 45;
+    animerVers({ x: cx - (zone.x + zone.w / 2) * sc, y: cy - (zone.y + zone.h / 2) * sc, w: r.width * sc, h: r.height * sc });
   }
   function animerVers(cible) {
     const dep = { ...VUE }, t0 = performance.now(), dur = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 450;
@@ -440,12 +492,14 @@
     MODELE = calcul(d);
     if (!/hors connexion/.test($("#etat").textContent)) $("#etat").textContent = `${MODELE.clubs.length} club${MODELE.clubs.length > 1 ? "s" : ""} · à jour à ${new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} · V.${VERSION}`;
     if (force) VUE = null;
-    dessiner();
+    dessiner(); monEspace();
   }
   window.addEventListener("DOMContentLoaded", () => {
     sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true } });
     interactions();
     $("#b-maj").onclick = () => demarrer();
+    $("#b-espace").onclick = (ev) => { ev.stopPropagation(); $("#espace").classList.toggle("on"); };
+    document.addEventListener("click", (ev) => { if (!ev.target.closest("#espace, #b-espace")) $("#espace").classList.remove("on"); });
     $("#b-carnet").onclick = () => { location.href = CARNET_URL; };
     addEventListener("resize", () => MODELE && vue());
     document.addEventListener("visibilitychange", () => { if (!document.hidden && MODELE) demarrer(); });
